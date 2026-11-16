@@ -1,0 +1,14 @@
+{
+  "name": "emberdeep",
+  "version": "1.0.0",
+  "private": true,
+  "description": "잿불 심연 — 2D 샌드박스 소울라이크 멀티플레이 게임",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "check": "node --check server.js && node tools/smoke.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>잿불 심연</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Nanum+Myeongjo:wght@400;700;800&family=Noto+Sans+KR:wght@400;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<!-- 접속 화면 -->
+<div id="login">
+  <div class="loginbox">
+    <div class="ember"></div>
+    <h1>잿불 심연</h1>
+    <p class="sub">EMBERDEEP</p>
+    <p class="lore">세계의 불이 꺼져 가고, 땅 밑 깊은 곳에서만 잔불이 숨 쉰다.<br>캐고, 짓고, 싸워라. 쓰러져도 다시 일어나라.</p>
+    <form id="loginForm">
+      <input id="name" maxlength="12" placeholder="이름 (최대 12자)" autocomplete="off">
+      <button id="joinBtn" type="submit">심연으로</button>
+    </form>
+    <div id="loginErr"></div>
+    <p class="hint">같은 이름으로 다시 접속하면 진행 상황이 이어집니다 (이 브라우저에 열쇠가 저장됨)</p>
+  </div>
+</div>
+
+<div id="hud" class="hidden">
+  <div id="chatlog"></div>
+  <div id="chatbar" class="hidden"><input id="chatin" maxlength="140" placeholder="메시지 입력 후 Enter"></div>
+  <div id="toast"></div>
+  <div id="banner"></div>
+  <div id="plist" class="hidden"></div>
+
+  <!-- 가방 + 제작 -->
+  <div id="inv" class="panel hidden">
+    <div class="phead"><h2>가방</h2><button data-close>✕</button></div>
+    <div class="pbody">
+      <div class="invcol">
+        <div class="label">핫바 (1~9)</div>
+        <div id="hotgrid" class="grid"></div>
+        <div class="label">가방</div>
+        <div id="baggrid" class="grid"></div>
+        <div class="invfoot"><span>클릭: 집기/놓기 · Shift+클릭: 핫바↔가방</span><button id="trash" title="집은 아이템을 버립니다">버리기</button></div>
+      </div>
+      <div class="craftcol">
+        <div class="label">제작</div>
+        <div id="craft"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 제단 -->
+  <div id="shrine" class="panel hidden">
+    <div class="phead"><h2>잔불 제단</h2><button data-close>✕</button></div>
+    <div class="pbody col">
+      <button id="restBtn" class="big">휴식한다 <small>체력·잔불 병 회복, 부활 지점 지정</small></button>
+      <div id="shrineInfo"></div>
+      <div class="lvrow"><div><b id="lvn_vig"></b><small id="lvd_vig"></small></div><button id="lv_vig">올리기</button></div>
+      <div class="lvrow"><div><b id="lvn_end"></b><small id="lvd_end"></small></div><button id="lv_end">올리기</button></div>
+      <div class="lvrow"><div><b id="lvn_str"></b><small id="lvd_str"></small></div><button id="lv_str">올리기</button></div>
+    </div>
+  </div>
+
+  <!-- 도움말 -->
+  <div id="help" class="panel hidden">
+    <div class="phead"><h2>조작법</h2><button data-close>✕</button></div>
+    <div class="pbody col help">
+      <div class="keys">
+        <div><kbd>A</kbd><kbd>D</kbd> 이동 · <kbd>Space</kbd> 점프 · <kbd>W</kbd><kbd>S</kbd> 사다리</div>
+        <div><kbd>Shift</kbd> 구르기 (무적 시간) · 누르고 있으면 달리기</div>
+        <div><kbd>좌클릭</kbd> 약공격 · <kbd>우클릭</kbd> 강공격 <small>(무기를 들었을 때)</small></div>
+        <div><kbd>Q</kbd> 패리 — 예고(흰 빛)에 맞춰 누르면 적이 무너지고, 다음 약공격이 치명타</div>
+        <div><kbd>R</kbd> 잔불 병 마시기 (회복) · <kbd>F</kbd> 제단에서 쉬기</div>
+        <div><kbd>좌클릭 유지</kbd> 채굴 · <kbd>우클릭</kbd> 블록 설치/아이템 사용 <small>(무기가 아닐 때)</small></div>
+        <div><kbd>1</kbd>~<kbd>9</kbd> / 휠 핫바 · <kbd>E</kbd> 가방·제작 · <kbd>Enter</kbd> 채팅 · <kbd>Tab</kbd> 플레이어</div>
+      </div>
+      <div class="tips">
+        <p>· 모든 행동은 <b>스태미나</b>를 쓴다. 바닥나기 전에 물러서라.</p>
+        <p>· 적의 공격은 반드시 <b>예고 동작</b>이 있다. <span class="w">흰 빛</span>은 패리 가능, <span class="r">붉은 빛</span>은 패리 불가 — 구르기로 피하라.</p>
+        <p>· 죽으면 가진 <b>잔불</b>을 그 자리에 떨어뜨린다. 다시 죽기 전에 되찾아라.</p>
+        <p>· 제단에서 잔불로 레벨을 올린다. 제단을 만들어(벽돌+잔불 결정) 나만의 거점을 세울 수 있다.</p>
+        <p>· 동쪽 고대 통로 끝, 깊은 곳에 <b>심연의 파수꾼</b>이 잠들어 있다. 친구와 함께 가라.</p>
+      </div>
+    </div>
+  </div>
+
+  <div id="disc" class="hidden"><div>서버와 연결이 끊어졌습니다.<br><button onclick="location.reload()">다시 접속</button></div></div>
+</div>
+
+<script src="/shared/core.js"></script>
+<script src="/shared/content.js"></script>
+<script src="/shared/world.js"></script>
+<script src="/shared/physics.js"></script>
+<script src="/js/textures.js"></script>
+<script src="/js/input.js"></script>
+<script src="/js/net.js"></script>
+<script src="/js/local.js"></script>
+<script src="/js/render.js"></script>
+<script src="/js/ui.js"></script>
+<script src="/js/main.js"></script>
+</body>
+</html>
