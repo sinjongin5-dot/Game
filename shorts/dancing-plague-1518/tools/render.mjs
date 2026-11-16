@@ -1,7 +1,7 @@
 // index.html 을 프레임 단위로 캡처한다.
 // 사용법:
 //   node tools/render.mjs stills <outDir> 0.3 1.2 5 ...   (지정한 시각의 스틸컷)
-//   node tools/render.mjs frames <outDir>                 (30fps 전체 프레임)
+//   node tools/render.mjs frames <outDir> [from] [to]     (30fps 프레임, 범위 생략 시 전체)
 import { createRequire } from 'node:module';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -34,7 +34,8 @@ if (mode === 'stills') {
   for (const s of rest) await shot(parseFloat(s), path.join(outDir, `t${parseFloat(s).toFixed(2).padStart(5, '0')}.png`));
 } else {
   const total = FPS * DUR;
-  for (let i = 0; i < total; i++) {
+  const from = parseInt(rest[0] ?? '0', 10), to = parseInt(rest[1] ?? String(total), 10);
+  for (let i = from; i < to; i++) {
     await shot(i / FPS, path.join(outDir, `f${String(i).padStart(4, '0')}.png`));
     if (i % 90 === 0) console.log(`frame ${i}/${total}`);
   }
