@@ -3,7 +3,7 @@
 const G = {
   joined: false, id: 0, name: '', color: '#b8432f', world: null, pvp: false, time: 0.1, dead: false, hitstop: 0,
   self: { hp: 100, mhp: 100, fl: 3, mfl: 3, em: 0, lv: { vig: 1, end: 1, str: 1 }, inv: [], lost: null, sp: null, dead: false },
-  ready: new Set(), requested: new Set(),
+  ready: new Set(), requested: new Set(), hitT: new Map(), explored: new Map(),
   ents: { p: new Map(), e: new Map(), pr: new Map() },
   playerList: [], enemyList: [], projList: [],
 };
@@ -41,6 +41,12 @@ const Main = (() => {
   Net.on('tile', (m) => { if (G.world) G.world.set(m.x, m.y, m.id); });
   Net.on('self', (m) => {
     const prevHp = G.self.hp;
+    // 인벤토리 변화 → 획득 알림
+    if (G.self.inv && G.self.inv.length) {
+      const cnt = (inv) => { const o = {}; for (const it of inv) if (it) o[it.id] = (o[it.id] || 0) + it.n; return o; };
+      const a = cnt(G.self.inv), b = cnt(m.inv);
+      for (const id in b) if (b[id] > (a[id] || 0)) HUD.addFeed(id, b[id] - (a[id] || 0));
+    }
     G.self = m;
     G.dead = m.dead;
     if (m.hp > prevHp + 1 && !m.dead) R.text(Local.cx(), Local.b.y - 4, '+' + (m.hp - prevHp), '#ffcf8a');
@@ -54,12 +60,17 @@ const Main = (() => {
     Local.anim = 'idle'; Local.sta = Local.maxSta(); Local.inv = 1;
     R.snapCamera();
     UI.clearBanner();
+    UI.fade();
     requestChunks();
   });
   Net.on('rested', () => { Local.sta = Local.maxSta(); UI.banner('잔불이 다시 타오른다', 'rest'); R.embersBurst(Local.cx(), Local.b.y + 10, 30, false); });
   Net.on('gain', (m) => {
-    if (m.em) { R.text(Local.cx(), Local.b.y - 10, `+${m.em} 잔불`, '#ffcf8a', true); if (m.lost) UI.toast('잃어버린 잔불을 되찾았다'); R.embersBurst(Local.cx(), Local.b.y - 20, Math.min(30, 6 + m.em / 30), true); }
-    if (m.it) UI.toast(`${AF.items[m.it].label} ×${m.n} 획득`);
+    if (m.em) {
+      HUD.gainEmbers();
+      HUD.addFeed(null, 0, `잔불  +${m.em.toLocaleString()}`);
+      if (m.lost) UI.toast('잃어버린 잔불을 되찾았다');
+      R.embersBurst(Local.cx(), Local.b.y - 20, Math.min(36, 8 + m.em / 25), true);
+    }
   });
   Net.on('chat', (m) => UI.chat(m));
   Net.on('toast', (m) => UI.toast(m.m));

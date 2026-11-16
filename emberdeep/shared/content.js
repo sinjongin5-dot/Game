@@ -14,14 +14,14 @@
   defineBlock('grass', { label: '잔디', hardness: 0.6, drop: 'dirt', color: '#6b5a3a', top: '#5d8a3c', tex: 'grass' });
   defineBlock('dirt', { label: '흙', hardness: 0.5, color: '#6b4a2f', tex: 'noise' });
   defineBlock('stone', { label: '돌', hardness: 1.4, tool: 'pick', tier: 1, color: '#6d6c70', tex: 'stone' });
-  defineBlock('deepslate', { label: '심층암', hardness: 2.4, tool: 'pick', tier: 1, drop: 'stone', color: '#3d3c48', tex: 'stone' });
+  defineBlock('deepslate', { label: '심층암', hardness: 2.4, tool: 'pick', tier: 1, drop: 'stone', color: '#3d3c48', tex: 'deep' });
   defineBlock('log', { label: '통나무', solid: false, hardness: 1.2, color: '#6e4b2c', tex: 'log' });
   defineBlock('leaves', { label: '나뭇잎', solid: false, hardness: 0.2, drop: 'stick', dropChance: 0.25, color: '#3c6a2c', tex: 'leaves' });
   defineBlock('planks', { label: '나무 판자', hardness: 1.0, color: '#9c7445', tex: 'planks' });
   defineBlock('coal_ore', { label: '석탄 광석', hardness: 1.8, tool: 'pick', tier: 1, drop: 'coal', color: '#6d6c70', ore: '#18181b', tex: 'ore' });
   defineBlock('iron_ore', { label: '철 광석', hardness: 2.6, tool: 'pick', tier: 2, color: '#6d6c70', ore: '#d1a47c', tex: 'ore' });
   defineBlock('ember_ore', { label: '잔불 광맥', hardness: 3.4, tool: 'pick', tier: 3, drop: 'ember_crystal', color: '#3d3c48', ore: '#ff7b2e', light: 7, tex: 'ore' });
-  defineBlock('bedrock', { label: '기반암', hardness: -1, drop: null, item: false, color: '#17171c', tex: 'stone' });
+  defineBlock('bedrock', { label: '기반암', hardness: -1, drop: null, item: false, color: '#1d1a24', tex: 'deep' });
   defineBlock('ruin_brick', { label: '고대 벽돌', hardness: -1, drop: null, item: false, color: '#4b4139', tex: 'brick' });
   defineBlock('brick', { label: '석재 벽돌', hardness: 2.0, tool: 'pick', tier: 1, color: '#7f776b', tex: 'brick' });
   defineBlock('torch', { label: '횃불', solid: false, hardness: 0.05, light: 14, color: '#ffb347', tex: 'torch' });
@@ -31,7 +31,7 @@
   defineBlock('shrine', { label: '잔불 제단', solid: false, hardness: 3.0, tool: 'pick', tier: 1, light: 12, interact: 'shrine', color: '#b05a24', tex: 'shrine' });
   defineBlock('old_shrine', { label: '오래된 제단', solid: false, hardness: -1, drop: null, item: false, light: 12, interact: 'shrine', color: '#b05a24', tex: 'shrine' });
   defineBlock('glass', { label: '유리', hardness: 0.4, color: '#a8d8e8', tex: 'glass' });
-  defineBlock('sand', { label: '모래', hardness: 0.5, color: '#c9b37a', tex: 'noise' });
+  defineBlock('sand', { label: '모래', hardness: 0.5, color: '#c9b37a', tex: 'sand' });
 
   // ═════════════ 아이템 ═════════════
   // icon: textures.js 가 그리는 픽셀 아이콘 (shape + 색)

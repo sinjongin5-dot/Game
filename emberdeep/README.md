@@ -87,7 +87,14 @@ emberdeep/
 │  └─ physics.js        타일 충돌
 ├─ public/
 │  ├─ index.html, style.css
-│  └─ js/  textures.js(절차적 텍스처) input.js net.js local.js(내 캐릭터) render.js(그리기/조명) ui.js main.js(보간/루프)
+│  └─ js/
+│     ├─ textures.js     절차적 텍스처 (변형 4종, 노출 면 자동 음영·둥근 모서리, 입체 블록 아이콘)
+│     ├─ sprites.js      캐릭터/적 (관절 애니메이션, 망토, 외곽선, 피격 섬광, 베기 궤적)
+│     ├─ render.js       하늘·원경·타일·조명·발광·색보정
+│     ├─ fx.js           파티클(블룸), 데미지 숫자, 환경 입자, 충격파
+│     ├─ hud.js          체력/스태미나, 잔불 병, 핫바, 미니맵(탐험한 곳만), 획득 알림, 보스 바
+│     ├─ ui.js           타이틀, 가방(드래그·툴팁·제작 분류), 제단, 채팅
+│     └─ input.js net.js local.js(내 캐릭터) main.js(보간/루프)
 └─ tools/
    ├─ smoke.js          서버 로직 자동 점검 (npm run check)
    └─ preview.js        월드 생성 ASCII 미리보기
