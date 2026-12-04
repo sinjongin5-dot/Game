@@ -51,6 +51,7 @@ export type VisualEvent =
   | { v: 'message'; text: string; tone: 'info' | 'warn' | 'good' | 'bad' }
   | { v: 'speech'; side: Side; text: string }
   | { v: 'intent' }
+  | { v: 'phase'; phase: number; title: string }
   | { v: 'gameOver'; winner: Side };
 
 export interface Presenter {

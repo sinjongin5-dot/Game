@@ -3,6 +3,7 @@ import { Howl, Howler } from 'howler';
 import { getManifest } from '../core/assets';
 import { settings, settingsEvents } from '../core/settings';
 import { SFX_RECIPES, toWavDataUri } from './synth';
+import { music } from './music';
 
 export type SfxId = keyof typeof SFX_RECIPES;
 
@@ -40,6 +41,9 @@ class SoundManager {
     this.applyVolume();
     settingsEvents.on('changed', () => this.applyVolume());
     this.ready = true;
+    // Howl 생성으로 Howler의 AudioContext가 열렸다 → 음악 시퀀서도 같은 출력(마스터 볼륨)에 연결
+    const ctx = Howler.ctx;
+    if (ctx && Howler.masterGain) music.unlock(ctx, Howler.masterGain);
   }
 
   private applyVolume(): void {

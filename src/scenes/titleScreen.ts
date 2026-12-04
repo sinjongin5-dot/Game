@@ -1,8 +1,10 @@
 /** 타이틀 화면 (마일스톤 6에서 풀 버전으로 확장). 오디오 잠금 해제를 위한 첫 클릭도 받는다. */
 import { Container, FillGradient, Graphics, Text, Ticker } from 'pixi.js';
 import gsap from 'gsap';
+import { music } from '../audio/music';
 import { COLORS, FONT_BODY, FONT_NUM, FONT_TITLE, H, TEXT_RES, W } from '../render/theme';
 import { HoloButton } from '../render/widgets';
+import { SettingsPanel, gearButton } from '../render/settingsPanel';
 import type { GameApp } from '../render/app';
 import { formatSeed } from '../core/rng';
 
@@ -17,6 +19,7 @@ export class TitleScreen extends Container {
     onStart: () => void,
   ) {
     super();
+    music.play('title', 1.5);
     const bg = new Graphics();
     bg.rect(0, 0, W, H).fill(
       new FillGradient({
@@ -75,7 +78,10 @@ export class TitleScreen extends Container {
     const seedT = new Text({ text: `SEED  ${formatSeed(seed)}   ·   F1: 개발자 패널`, style: { fontFamily: FONT_NUM, fontSize: 16, fill: COLORS.dim, letterSpacing: 3 }, resolution: TEXT_RES });
     seedT.anchor.set(0.5);
     seedT.position.set(W / 2, 1030);
-    this.addChild(title, sub, tag, btn, seedT);
+    const settingsPanel = new SettingsPanel();
+    const gear = gearButton(() => settingsPanel.open());
+    gear.position.set(W - 50, 46);
+    this.addChild(title, sub, tag, btn, seedT, gear, settingsPanel);
     gsap.fromTo(title, { alpha: 0, y: 330 }, { alpha: 1, y: 360, duration: 1.2, ease: 'power3.out' });
     gsap.fromTo(sub, { alpha: 0 }, { alpha: 1, duration: 1.2, delay: 0.4 });
     gsap.fromTo(btn, { alpha: 0 }, { alpha: 1, duration: 0.8, delay: 0.8 });

@@ -13,6 +13,7 @@ import { autoPlaySteps } from '../sim/autoPlayer';
 import { BattleView } from '../render/battleView';
 import type { GameApp } from '../render/app';
 import { sound } from '../audio/sound';
+import { rollCardRewards } from '../data/rewards';
 
 export interface RunContext {
   seed: string;
@@ -33,7 +34,7 @@ export class BattleScene {
   constructor(
     app: GameApp,
     readonly run: RunContext,
-    private onEnd: (action: 'next' | 'retry' | 'newRun') => void,
+    private onEnd: (action: 'next' | 'retry' | 'newRun', picked?: string) => void,
   ) {
     const ch = getCharacter(run.characterId);
     const enemy = getEnemyDef(run.enemyId);
@@ -49,13 +50,17 @@ export class BattleScene {
       endTurn: () => this.endTurn(),
       changePosition: (uid) => this.changePosition(uid),
       setAttackTarget: (uid, t) => this.setAttackTarget(uid, t),
-      onGameOverAction: (a) => this.onEnd(a),
+      onGameOverAction: (a, picked) => this.onEnd(a, picked),
+      rewardChoices: () => rollCardRewards(run.seed, run.floor, ch.pool, enemy.tier),
     });
     app.world.addChild(this.view);
   }
 
+  /** 보스전은 등장 컷씬을 먼저 재생한 뒤 진행 */
   start(): void {
-    void this.drain();
+    void this.view.playIntro().then(() => {
+      if (!this.destroyed) void this.drain();
+    });
   }
 
   destroy(): void {

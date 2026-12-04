@@ -36,6 +36,13 @@ export interface EnemyDef {
     moves: EnemyMove[];
   };
   startField?: { monsters?: string[]; sets?: string[]; field?: string };
+  /** 보스 2페이즈: LP가 threshold(최대 LP 대비 비율) 이하가 되면 전환. AI 교체 + 진입 시 특수 소환 */
+  phase2?: {
+    threshold: number;
+    title: string;
+    ai: EnemyDef['ai'];
+    onEnter?: string[];
+  };
 }
 
 export const ENEMIES: EnemyDef[] = [
@@ -172,6 +179,20 @@ export const ENEMIES: EnemyDef[] = [
         { id: 'capital', label: '자본 투입', steps: [{ do: 'spell', card: 'en_capital_power' }] },
         { id: 'titan', label: '타이탄 기동', steps: [{ do: 'summon', card: 'en_gearheart_titan' }], minTurn: 3 },
       ],
+    },
+    phase2: {
+      threshold: 0.5,
+      title: '오버드라이브 — 기어하트 프로토콜 Ω',
+      onEnter: ['en_steel_guard'],
+      ai: {
+        pattern: 'sequence',
+        opening: ['titan2'],
+        moves: [
+          { id: 'titan2', label: '타이탄 강제 기동', steps: [{ do: 'summon', card: 'en_gearheart_titan' }] },
+          { id: 'barrage', label: '포트리스 일제 사격', steps: [{ do: 'summon', card: 'en_fortress_cannon' }, { do: 'spell', card: 'en_capital_power' }] },
+          { id: 'takeover', label: '적대적 인수 합병', steps: [{ do: 'set', card: 'en_hostile_takeover' }, { do: 'summon', card: 'en_steel_guard' }], needs: ['freeST'] },
+        ],
+      },
     },
   },
 ];

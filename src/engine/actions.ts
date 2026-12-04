@@ -21,6 +21,7 @@ export type Action =
   | { t: 'battlePhase'; side: Side }
   | { t: 'enemyAct' }
   | { t: 'planEnemy' }
+  | { t: 'bossPhase' }
   | { t: 'enemyStance' }
   // 카드 이동
   | { t: 'draw'; side: Side; n: number }

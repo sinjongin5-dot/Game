@@ -2,13 +2,16 @@
  * 카드 하나의 화면 표현. 로직 상태는 갖지 않고, BattleView가 상태를 읽어 값을 밀어넣는다.
  * 모드: full(패/미리보기 — 전체 텍스트) / field(필드 — 일러스트 + 큰 ATK/DEF)
  */
-import { Container, FillGradient, Graphics, Sprite, Text } from 'pixi.js';
+import gsap from 'gsap';
+import { Container, type DestroyOptions, FederatedPointerEvent, FillGradient, Graphics, Sprite, Text } from 'pixi.js';
 import type { CardDef, StatusId } from '../engine/types';
 import { ATTRIBUTES, TRIBES } from '../data/attributes';
 import { STATUSES } from '../data/keywords';
 import { describeCard, kindLabel } from '../engine/describe';
 import { ART_H, ART_W, getCardArt, getCardBack } from './cardArt';
 import { COLORS, FONT_BODY, FONT_NUM, FONT_TITLE, RARITY_COLORS, TEXT_RES } from './theme';
+import { FoilFilter, foilModeForRarity } from './fx/filters';
+import { fxTimeScale } from './fx/timeScale';
 
 export const CARD_W = 240;
 export const CARD_H = 336;
@@ -19,6 +22,34 @@ export function frameColor(def: CardDef): number {
   if (def.kind === 'spell') return COLORS.spell;
   if (def.kind === 'trap') return COLORS.trap;
   return ATTRIBUTES[def.attribute ?? 'light'].color;
+}
+
+/** 레어도 테두리: 노멀 없음 / 레어 은박 / 슈퍼 무지개 / 울트라 금박 이중선 / 시크릿 프리즘 */
+function drawRarityRim(g: Graphics, rarity: string, w: number, h: number): void {
+  const x = -w / 2 - 3, y = -h / 2 - 3, rw = w + 6, rh = h + 6;
+  if (rarity === 'rare') {
+    g.roundRect(x, y, rw, rh, 16).stroke({ width: 3, color: 0xdfe8f5, alpha: 0.95 });
+  } else if (rarity === 'super') {
+    const grad = new FillGradient({
+      type: 'linear', start: { x: 0, y: 0 }, end: { x: 1, y: 1 }, textureSpace: 'local',
+      colorStops: [
+        { offset: 0, color: 0xff4fd8 }, { offset: 0.25, color: 0xffd84a }, { offset: 0.5, color: 0x5dffb0 },
+        { offset: 0.75, color: 0x3cc8ff }, { offset: 1, color: 0xb070ff },
+      ],
+    });
+    g.roundRect(x, y, rw, rh, 16).stroke({ width: 4, fill: grad });
+  } else if (rarity === 'ultra') {
+    g.roundRect(x - 2, y - 2, rw + 4, rh + 4, 18).stroke({ width: 3, color: 0xffcf5a });
+    g.roundRect(x + 3, y + 3, rw - 6, rh - 6, 14).stroke({ width: 1.5, color: 0xfff1b8, alpha: 0.9 });
+  } else if (rarity === 'secret') {
+    const grad = new FillGradient({
+      type: 'linear', start: { x: 0, y: 0 }, end: { x: 1, y: 0.4 }, textureSpace: 'local',
+      colorStops: [
+        { offset: 0, color: 0x3cf0ff }, { offset: 0.33, color: 0xff3cac }, { offset: 0.66, color: 0xffd84a }, { offset: 1, color: 0x3cf0ff },
+      ],
+    });
+    g.roundRect(x - 2, y - 2, rw + 4, rh + 4, 18).stroke({ width: 5, fill: grad });
+  }
 }
 
 function fitText(t: Text, maxH: number, minSize: number): void {
@@ -53,6 +84,12 @@ export class CardView extends Container {
   hovered = false;
   dragging = false;
   defensePosition = false;
+  /** 포일 셰이더 (노멀 레어도는 없음) */
+  private foil: FoilFilter | null = null;
+  private foilTime = Math.random() * 10;
+  private tilt = { x: 0, y: 0, tx: 0, ty: 0 };
+  /** 호버 시 3D 틸트 허용 여부 (패/미리보기) */
+  tiltEnabled = true;
 
   constructor(uid: number, def: CardDef) {
     super();
@@ -73,6 +110,39 @@ export class CardView extends Container {
     this.buildField();
     this.fieldFace.visible = false;
     this.body.addChild(this.statusRow);
+    // 더미 카드(uid < 0: 더미 더미, 연출용)는 포일 생략
+    const fm = foilModeForRarity(def.rarity);
+    if (fm && uid >= 0) {
+      this.foil = new FoilFilter(fm);
+      this.foil.strength = 0.3;
+      this.front.filters = [this.foil.filter];
+    }
+    this.on('pointermove', (e: FederatedPointerEvent) => this.onTiltMove(e));
+    this.on('pointerout', () => this.setTiltTarget(0, 0));
+  }
+
+  /** 파괴 시 이 카드를 대상으로 하는 트윈을 모두 정리 (파괴된 객체에 트윈이 걸리지 않도록) */
+  override destroy(options?: DestroyOptions): void {
+    if (this.destroyed) return;
+    gsap.killTweensOf(this);
+    gsap.killTweensOf(this.scale);
+    gsap.killTweensOf(this.body);
+    gsap.killTweensOf(this.body.scale);
+    super.destroy(options);
+  }
+
+  private onTiltMove(e: FederatedPointerEvent): void {
+    if (!this.tiltEnabled || this.dragging || this._mode !== 'full' || !this._faceUp) return;
+    const p = this.toLocal(e.global);
+    const nx = Math.max(-1, Math.min(1, p.x / (CARD_W / 2)));
+    const ny = Math.max(-1, Math.min(1, p.y / (CARD_H / 2)));
+    this.setTiltTarget(nx, ny);
+  }
+
+  /** -1..1: 포인터가 카드의 어느 쪽에 있는가 (가까운 쪽이 들려 보이도록) */
+  setTiltTarget(nx: number, ny: number): void {
+    this.tilt.tx = nx;
+    this.tilt.ty = ny;
   }
 
   // ───────────────────────── 구성 ─────────────────────────
@@ -95,6 +165,7 @@ export class CardView extends Container {
     g.roundRect(-w / 2, -h / 2, w, h, 14).fill(bg);
     g.roundRect(-w / 2, -h / 2, w, h, 14).stroke({ width: 3, color: fc, alpha: 0.95 });
     g.roundRect(-w / 2 + 6, -h / 2 + 6, w - 12, h - 12, 10).stroke({ width: 1, color: fc, alpha: 0.35 });
+    drawRarityRim(g, def.rarity, w, h);
     // 이름 띠
     g.roundRect(-w / 2 + 10, -h / 2 + 10, w - 20, 34, 6).fill({ color: fc, alpha: 0.16 }).stroke({ width: 1, color: fc, alpha: 0.6 });
     // 일러스트 창 테두리
@@ -219,6 +290,7 @@ export class CardView extends Container {
     const frame = new Graphics();
     frame.roundRect(-w / 2, -h / 2, w, h, 14).stroke({ width: 5, color: fc });
     frame.roundRect(-w / 2 + 8, -h / 2 + 8, w - 16, h - 16, 10).stroke({ width: 1.5, color: fc, alpha: 0.5 });
+    drawRarityRim(frame, def.rarity, w, h);
     // 이름 띠
     frame.roundRect(-w / 2 + 8, -h / 2 + 8, w - 16, 40, 10).fill({ color: 0x000000, alpha: 0.65 });
     this.fieldFace.addChild(frame);
@@ -365,5 +437,33 @@ export class CardView extends Container {
       this.pulse += dt * 0.08;
       this.drawHighlight();
     }
+    // 3D 틸트: 목표값으로 부드럽게 수렴
+    const tl = this.tilt;
+    if (this.dragging || !this.tiltEnabled) {
+      tl.tx = 0;
+      tl.ty = 0;
+    }
+    const k = Math.min(1, 0.22 * dt);
+    tl.x += (tl.tx - tl.x) * k;
+    tl.y += (tl.ty - tl.y) * k;
+    if (Math.abs(tl.x) > 0.002 || Math.abs(tl.y) > 0.002 || this.body.skew.x !== 0 || this.body.skew.y !== 0) {
+      if (Math.abs(tl.x) < 0.002 && Math.abs(tl.y) < 0.002) {
+        tl.x = tl.y = 0;
+      }
+      // 좌우 회전: 세로 기울임 + 가로 축소 / 상하 회전: 가로 기울임 + 세로 축소
+      this.body.skew.set(-tl.y * 0.05, tl.x * 0.07);
+      this.body.scale.set(1 - Math.abs(tl.x) * 0.05, 1 - Math.abs(tl.y) * 0.035);
+    }
+    if (this.foil) {
+      this.foilTime += (dt / 60) * fxTimeScale();
+      this.foil.time = this.foilTime;
+      const hovering = Math.abs(tl.tx) + Math.abs(tl.ty) > 0.001;
+      if (hovering) this.foil.setLight(tl.x, tl.y);
+      else this.foil.setLight(Math.sin(this.foilTime * 0.5) * 0.6, Math.cos(this.foilTime * 0.37) * 0.35);
+      const target = hovering || this.hovered ? 0.95 : this._mode === 'field' ? 0.4 : 0.32;
+      this.foilStrength += (target - this.foilStrength) * k;
+      this.foil.strength = this.foilStrength;
+    }
   }
+  private foilStrength = 0.3;
 }

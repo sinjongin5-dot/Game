@@ -3,9 +3,15 @@
  * - reconcile(): 상태 → 화면 동기화 (모든 카드의 목표 위치 계산 후 트윈)
  * - present(events): 액션 하나의 연출 묶음을 순서대로 재생 (끝나야 다음 액션 진행)
  */
-import { Container, FederatedPointerEvent, FillGradient, Graphics, Rectangle, Text, Ticker } from 'pixi.js';
+import { ColorMatrixFilter, Container, FederatedPointerEvent, FillGradient, Graphics, Rectangle, Sprite, Text, Texture, Ticker } from 'pixi.js';
 import gsap from 'gsap';
 import { josa } from '../core/josa';
+import { fxTimeScale, hitStop, resetTimeScale, slowMo } from './fx/timeScale';
+import { BloomFilter, DissolveFilter, HoloScanFilter, PillarFilter, ShockwaveFilter } from './fx/filters';
+import { ENEMY_LINES, PLAYER_LINES } from '../data/dialogue';
+import { music } from '../audio/music';
+import { SettingsPanel, gearButton } from './settingsPanel';
+import { ActBackground, actForFloor } from './actBackground';
 import type { Battle, PlayCommand } from '../engine/battle';
 import type { VisualEvent } from '../engine/visual';
 import type { AttackTarget, CardDef, CardInst, IntentIcon, Side, TargetRef } from '../engine/types';
@@ -18,8 +24,8 @@ import { getCardDef } from '../data/cards';
 import { ATTRIBUTES } from '../data/attributes';
 import { settings } from '../core/settings';
 import { sound } from '../audio/sound';
-import { CARD_H, CARD_W, CardView } from './cardView';
-import { COLORS, FONT_BODY, FONT_NUM, FONT_TITLE, H, TEXT_RES, W } from './theme';
+import { CARD_H, CARD_W, CardView, frameColor } from './cardView';
+import { COLORS, FONT_BODY, FONT_NUM, FONT_TITLE, H, RARITY_COLORS, TEXT_RES, W } from './theme';
 import { HoloButton, InspectPanel, PileViewer, burst, drawArrow, floatText, holoPanel, numText, ring } from './widgets';
 import type { GameApp } from './app';
 
@@ -50,7 +56,10 @@ export interface BattleViewCallbacks {
   endTurn(): void;
   changePosition(uid: number): void;
   setAttackTarget(uid: number, t: AttackTarget | null): boolean;
-  onGameOverAction(action: 'next' | 'retry' | 'newRun'): void;
+  /** picked: 승리 보상으로 고른 카드 id (건너뛰면 undefined) */
+  onGameOverAction(action: 'next' | 'retry' | 'newRun', picked?: string): void;
+  /** 승리 보상 후보 카드 3장 */
+  rewardChoices(): CardDef[];
 }
 
 type Mode =
@@ -124,6 +133,15 @@ export class BattleView extends Container {
   private keyHandler: (e: KeyboardEvent) => void;
   private tickerFn: (t: Ticker) => void;
   private gameOverShown = false;
+  // 드래그 궤적 잔상
+  private trail: { x: number; y: number; life: number }[] = [];
+  private trailG = new Graphics();
+  private trailColor: number = COLORS.cyan;
+  /** 턴 시작 드로우의 첫 장에 슬로우모션 */
+  private drawMomentPending = false;
+  private settingsPanel = new SettingsPanel();
+  /** 승리 보상 카드 (포일·기울기 애니메이션용) */
+  private rewardViews: CardView[] = [];
 
   constructor(gameApp: GameApp, battle: Battle, cb: BattleViewCallbacks) {
     super();
@@ -145,8 +163,12 @@ export class BattleView extends Container {
       this.overlayLayer,
       this.pileViewer,
       this.topLayer,
+      this.settingsPanel,
     );
     this.cardLayer.sortableChildren = true;
+    this.fxLayer.addChild(this.trailG);
+    this.trailG.blendMode = 'add';
+    this.fxLayer.filters = [new BloomFilter(1.3, 0.5, 4).filter];
     this.buildBackground();
     this.buildMat();
     this.buildUI();
@@ -167,9 +189,11 @@ export class BattleView extends Container {
     this.tickerFn = (t) => this.onTick(t);
     gameApp.app.ticker.add(this.tickerFn);
     this.reconcile(false);
+    music.play(this.baseTrack(), 1.2);
   }
 
   override destroy(): void {
+    resetTimeScale();
     window.removeEventListener('keydown', this.keyHandler);
     this.gameApp.app.ticker.remove(this.tickerFn);
     gsap.killTweensOf(this);
@@ -178,18 +202,21 @@ export class BattleView extends Container {
 
   // ───────────────────────── 배경 / 매트 ─────────────────────────
 
+  private actBg!: ActBackground;
+
   private buildBackground(): void {
+    // 막별 패럴랙스 배경 + 그 위에 반투명 어둠막과 원근 그리드 (필드 가독성 유지)
+    this.actBg = new ActBackground(actForFloor(this.battle.state.floor));
+    this.bgLayer.addChild(this.actBg);
     const g = new Graphics();
     const grad = new FillGradient({
       type: 'linear',
       start: { x: 0, y: 0 },
       end: { x: 0, y: 1 },
       colorStops: [
-        { offset: 0, color: 0x060a1e },
-        { offset: 0.42, color: 0x0a1030 },
-        { offset: 0.5, color: 0x0d1238 },
-        { offset: 0.58, color: 0x0a1030 },
-        { offset: 1, color: 0x04060f },
+        { offset: 0, color: 'rgba(3,5,16,0.35)' },
+        { offset: 0.5, color: 'rgba(6,9,30,0.62)' },
+        { offset: 1, color: 'rgba(2,3,10,0.55)' },
       ],
       textureSpace: 'local',
     });
@@ -420,6 +447,11 @@ export class BattleView extends Container {
     this.hintText.anchor.set(0.5);
     this.hintText.position.set(960, 700);
     this.uiLayer.addChild(this.hintText);
+
+    // 설정 (톱니) — Esc 로도 연다
+    const gear = gearButton(() => this.settingsPanel.open());
+    gear.position.set(W - 50, 46);
+    this.uiLayer.addChild(gear);
 
     this.inspect.position.set(1588, 112);
     this.fxLayer.addChild(this.dangerG);
@@ -801,6 +833,7 @@ export class BattleView extends Container {
     // 위기 모드 (LP 1000 이하)
     const crisis = st.player.lp <= 1000 && !st.winner;
     this.crisisG.visible = crisis;
+    if (!st.winner) this.setCrisis(crisis);
     this.refreshIntent();
     this.refreshPositionButtons();
   }
@@ -1238,6 +1271,7 @@ export class BattleView extends Container {
     const k = e.key.toLowerCase();
     if (k === 'escape') {
       if (this.pileViewer.visible) this.pileViewer.close();
+      else if (this.mode.k === 'idle' && !this.gameOverShown) this.settingsPanel.open();
       else this.cancelMode();
       return;
     }
@@ -1427,8 +1461,11 @@ export class BattleView extends Container {
 
   private onTick(t: Ticker): void {
     const dt = t.deltaTime;
+    this.updateTrail(dt);
+    this.actBg.update((dt / 60) * fxTimeScale(), (this.pointer.x - W / 2) / (W / 2), (this.pointer.y - H / 2) / (H / 2));
     this.arrowPhase += dt * 0.02;
     for (const v of this.views.values()) v.tick(dt);
+    for (const v of this.rewardViews) if (!v.destroyed) v.tick(dt);
     this.drawArrows();
     if (Math.floor(this.arrowPhase * 30) % 2 === 0) this.drawEnergyOrb();
     if (this.crisisG.visible) {
@@ -1436,6 +1473,58 @@ export class BattleView extends Container {
       this.crisisG.clear();
       for (let i = 0; i < 6; i++) this.crisisG.rect(i * 10, i * 10, W - i * 20, H - i * 20).stroke({ width: 12, color: COLORS.red, alpha: a * (1 - i / 6) * 0.6 });
     }
+  }
+
+  /** 드래그 중인 카드 뒤로 빛의 궤적을 남긴다 */
+  private updateTrail(dt: number): void {
+    const m = this.mode;
+    if (m.k === 'dragCard') {
+      const v = this.views.get(m.uid);
+      if (v) {
+        this.trailColor = frameColor(v.def);
+        const last = this.trail[this.trail.length - 1];
+        if (!last || Math.hypot(v.x - last.x, v.y - last.y) > 5) this.trail.push({ x: v.x, y: v.y, life: 1 });
+      }
+    }
+    const decay = 0.055 * dt * fxTimeScale();
+    for (const p of this.trail) p.life -= decay;
+    while (this.trail.length && this.trail[0].life <= 0) this.trail.shift();
+    if (this.trail.length > 28) this.trail.splice(0, this.trail.length - 28);
+    const g = this.trailG;
+    g.clear();
+    for (let i = 1; i < this.trail.length; i++) {
+      const a = this.trail[i - 1];
+      const b = this.trail[i];
+      const life = Math.max(0, b.life);
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 70 * life, color: this.trailColor, alpha: 0.12 * life, cap: 'round' });
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 22 * life, color: this.trailColor, alpha: 0.35 * life, cap: 'round' });
+      g.moveTo(a.x, a.y).lineTo(b.x, b.y).stroke({ width: 5 * life, color: 0xffffff, alpha: 0.7 * life, cap: 'round' });
+    }
+  }
+
+  /** "드로우!" 순간: 짧은 슬로우모션 + 덱에서 터지는 집중선 */
+  private drawMoment(): void {
+    if (settings.animSpeed === 0) return;
+    void slowMo(0.3, 280, 320);
+    const c = new Container();
+    c.position.set(PILE.player.deck.x, PILE.player.deck.y - 20);
+    const lines = new Graphics();
+    for (let i = 0; i < 28; i++) {
+      const a = (i / 28) * Math.PI * 2 + Math.random() * 0.1;
+      const r0 = 60 + Math.random() * 30;
+      const r1 = r0 + 140 + Math.random() * 160;
+      lines.moveTo(Math.cos(a) * r0, Math.sin(a) * r0).lineTo(Math.cos(a) * r1, Math.sin(a) * r1).stroke({ width: 3 + Math.random() * 4, color: i % 3 === 0 ? COLORS.white : COLORS.cyan, alpha: 0.8 });
+    }
+    lines.blendMode = 'add';
+    const t = new Text({ text: 'DRAW!', style: { fontFamily: FONT_NUM, fontSize: 64, fontWeight: '900', fill: COLORS.white, letterSpacing: 6, stroke: { color: 0x02040c, width: 8 }, dropShadow: { color: COLORS.cyan, blur: 20, distance: 0, alpha: 1 } }, resolution: TEXT_RES });
+    t.anchor.set(0.5);
+    t.position.set(-40, -150);
+    c.addChild(lines, t);
+    this.fxLayer.addChild(c);
+    gsap.fromTo(lines.scale, { x: 0.4, y: 0.4 }, { x: 1.3, y: 1.3, duration: 0.5, ease: 'power2.out' });
+    gsap.to(lines, { alpha: 0, duration: 0.5, ease: 'power1.in' });
+    gsap.fromTo(t.scale, { x: 2.2, y: 2.2 }, { x: 1, y: 1, duration: 0.22, ease: 'back.out(2)' });
+    gsap.to(t, { alpha: 0, y: -190, duration: 0.35, delay: 0.45, onComplete: () => c.destroy({ children: true }) });
   }
 
   private drawArrows(): void {
@@ -1633,6 +1722,7 @@ export class BattleView extends Container {
         sound.play('turn');
         this.reconcile(true);
         if (ev.side === 'player') {
+          this.drawMomentPending = true;
           await this.banner(ev.turn === 1 ? '듀얼 개시!' : '내 턴!', `TURN ${ev.turn}  —  DRAW`, COLORS.cyan);
         } else {
           await this.banner('상대 턴', `${this.battle.enemyDef.name.toUpperCase()}'S TURN`, COLORS.magenta);
@@ -1647,6 +1737,10 @@ export class BattleView extends Container {
         v.scale.set(ST_SCALE);
         v.setMode('full');
         sound.play('draw');
+        if (this.drawMomentPending) {
+          this.drawMomentPending = false;
+          this.drawMoment();
+        }
         this.reconcile(true);
         this.flip(v, true, true);
         await this.wait(0.11);
@@ -1679,59 +1773,7 @@ export class BattleView extends Container {
       case 'summon': {
         const loc = locateCard(st, ev.uid);
         if (!loc) break;
-        const x = ZX[ev.zone];
-        const y = ev.side === 'player' ? ROW.playerMon : ROW.enemyMon;
-        const big = ev.level >= 7;
-        if (big) {
-          this.flashScreen(0x000000, 0.6, 1.4);
-          sound.play('bigSummon');
-          await this.cutIn(loc.card.def.name, ev.side === 'player' ? '어드밴스 소환!' : '상대의 최상급 소환!', ev.side === 'player' ? COLORS.gold : COLORS.magenta);
-        } else sound.play('summon');
-        // 마법진
-        const circle = new Graphics();
-        circle.position.set(x, y + 20);
-        circle.scale.set(1, 0.4);
-        const col = ATTRIBUTES[loc.card.def.attribute ?? 'light'].color;
-        for (let i = 0; i < 3; i++) circle.circle(0, 0, 70 + i * 18).stroke({ width: 2, color: col, alpha: 0.8 - i * 0.2 });
-        circle.poly([0, -90, 78, 45, -78, 45]).stroke({ width: 2, color: col, alpha: 0.7 });
-        circle.poly([0, 90, 78, -45, -78, -45]).stroke({ width: 2, color: col, alpha: 0.7 });
-        circle.alpha = 0;
-        this.fxLayer.addChild(circle);
-        gsap.to(circle, { alpha: 1, rotation: 1, duration: 0.3 });
-        gsap.to(circle, { alpha: 0, duration: 0.3, delay: 0.5, onComplete: () => circle.destroy() });
-        // 빛기둥
-        const pillar = new Graphics();
-        const pg = new FillGradient({
-          type: 'linear',
-          start: { x: 0, y: 0 },
-          end: { x: 1, y: 0 },
-          colorStops: [
-            { offset: 0, color: 'rgba(255,255,255,0)' },
-            { offset: 0.5, color: 'rgba(255,255,255,0.9)' },
-            { offset: 1, color: 'rgba(255,255,255,0)' },
-          ],
-          textureSpace: 'local',
-        });
-        pillar.rect(-60, -600, 120, 620).fill(pg);
-        pillar.tint = col;
-        pillar.position.set(x, y + 20);
-        pillar.scale.set(0.1, 1);
-        this.fxLayer.addChild(pillar);
-        gsap.to(pillar.scale, { x: 1, duration: 0.15, delay: 0.15 });
-        gsap.to(pillar, { alpha: 0, duration: 0.35, delay: 0.4, onComplete: () => pillar.destroy() });
-        await this.wait(0.2);
-        const v = this.ensureView(loc.card, { x, y: y - 40 }, true);
-        v.setMode('field');
-        v.position.set(x, y - 30);
-        v.scale.set(FIELD_SCALE * 1.15);
-        v.alpha = 0;
-        v.target = { x, y, scale: FIELD_SCALE, rotation: 0, z: 20 };
-        gsap.to(v, { alpha: 1, y, duration: 0.3, ease: 'power2.out' });
-        gsap.to(v.scale, { x: FIELD_SCALE, y: FIELD_SCALE, duration: 0.3, ease: 'back.out(2)' });
-        ring(this.fxLayer, x, y, col, 30, 200, 0.5);
-        burst(this.fxLayer, x, y, col, 20, 200, 6);
-        if (big) this.shake(14, 0.5);
-        await this.wait(big ? 0.55 : 0.4);
+        await this.presentSummon(loc.card, ev.side, ev.zone, ev.level);
         break;
       }
       case 'tribute': {
@@ -1757,7 +1799,21 @@ export class BattleView extends Container {
         this.reconcile(true);
         if (ev.kind === 'trap') {
           sound.play('trap');
-          this.flip(v, true, true);
+          // 확 들리며 뒤집힌다 → 충격파 → 컷인
+          gsap.killTweensOf(v.scale);
+          const sc = v.scale.x;
+          await new Promise<void>((r) => {
+            gsap
+              .timeline({ onComplete: r })
+              .to(v.scale, { x: 0, y: sc * 1.5, duration: 0.09, ease: 'power2.in' })
+              .add(() => v.setFaceUp(true))
+              .to(v.scale, { x: sc * 1.5, y: sc * 1.5, duration: 0.11, ease: 'back.out(3)' })
+              .to(v.scale, { x: sc, y: sc, duration: 0.25, ease: 'power2.out' }, '+=0.12');
+          });
+          if (!v.destroyed) {
+            this.shockwave(v.x, v.y, 0.6);
+            ring(this.fxLayer, v.x, v.y, COLORS.trap, 30, 260, 0.45, 6);
+          }
           this.flashScreen(COLORS.trap, 0.25, 0.3);
           await this.cutIn('함정 발동!', loc.card.def.name, COLORS.trap);
         } else {
@@ -1867,18 +1923,8 @@ export class BattleView extends Container {
       case 'destroy': {
         const v = this.views.get(ev.uid);
         if (!v) break;
-        sound.play('destroy');
-        const col = v.def.kind === 'monster' ? ATTRIBUTES[v.def.attribute ?? 'light'].color : COLORS.trap;
-        burst(this.fxLayer, v.x, v.y, col, 40, 320, 8);
-        burst(this.fxLayer, v.x, v.y, 0xffffff, 14, 200, 4);
-        ring(this.fxLayer, v.x, v.y, col, 20, 180, 0.4);
-        // 데이터 조각 디졸브 (마일스톤 2에서 셰이더로 교체)
         this.views.delete(ev.uid);
-        v.eventMode = 'none';
-        gsap.to(v.scale, { x: v.scale.x * 1.15, y: v.scale.y * 0.1, duration: 0.35, ease: 'power2.in' });
-        gsap.to(v, { alpha: 0, duration: 0.35, onComplete: () => v.destroy({ children: true }) });
-        this.shake(6, 0.2);
-        await this.wait(0.4);
+        await this.presentDestroy(v, ev.side);
         break;
       }
       case 'revived': {
@@ -1940,11 +1986,430 @@ export class BattleView extends Container {
       case 'intent':
         this.refreshIntent();
         break;
+      case 'phase':
+        await this.presentPhase(ev.title);
+        break;
       case 'gameOver':
         this.refreshIntent();
+        await this.finishBlow(ev.winner);
         await this.wait(0.4);
         await this.showGameOver(ev.winner);
         break;
+    }
+  }
+
+  // ───────────────────────── 보스 연출 ─────────────────────────
+
+  /** 보스 실루엣: 머리 + 어깨 + 코트, 테두리에 림 라이트 */
+  private bossSilhouette(color: number): Container {
+    const c = new Container();
+    const glow = new Graphics();
+    const body = new Graphics();
+    const shape = (g: Graphics) => {
+      g.circle(0, -250, 92);
+      g.poly([-70, -170, 70, -170, 250, -60, 300, 420, -300, 420, -250, -60]);
+    };
+    shape(glow);
+    glow.stroke({ width: 18, color, alpha: 0.35 });
+    shape(body);
+    body.fill({ color: 0x010207 }).stroke({ width: 4, color, alpha: 0.95 });
+    // 눈빛
+    const eyes = new Graphics();
+    eyes.rect(-48, -262, 30, 7).fill({ color });
+    eyes.rect(18, -262, 30, 7).fill({ color });
+    eyes.blendMode = 'add';
+    c.addChild(glow, body, eyes);
+    return c;
+  }
+
+  /** 보스 등장 컷씬: 실루엣 → 이름 타이포 애니메이션 → 대사. 클릭하면 건너뛴다 */
+  async playIntro(): Promise<void> {
+    const enemy = this.battle.enemyDef;
+    if (enemy.tier !== 'boss' || settings.animSpeed === 0) return;
+    const line = this.battle.introLine;
+    const c = new Container();
+    const bg = new Graphics().rect(0, 0, W, H).fill({ color: 0x000000 });
+    bg.eventMode = 'static';
+    c.addChild(bg);
+    // 수평 광선
+    const streaks = new Graphics();
+    for (let i = 0; i < 14; i++) {
+      const y = 120 + Math.random() * (H - 240);
+      streaks.rect(0, y, W, 1 + Math.random() * 3).fill({ color: enemy.color, alpha: 0.15 + Math.random() * 0.3 });
+    }
+    streaks.blendMode = 'add';
+    streaks.alpha = 0;
+    c.addChild(streaks);
+    const sil = this.bossSilhouette(enemy.color);
+    sil.position.set(W * 0.7, H * 0.62);
+    sil.alpha = 0;
+    sil.scale.set(1.15);
+    c.addChild(sil);
+    const tag = new Text({ text: `ACT ${enemy.act}  ·  BOSS DUEL`, style: { fontFamily: FONT_NUM, fontSize: 26, fontWeight: '900', fill: enemy.color, letterSpacing: 14 }, resolution: TEXT_RES });
+    tag.position.set(160, 330);
+    tag.alpha = 0;
+    c.addChild(tag);
+    const nameRow = new Container();
+    nameRow.position.set(160, 380);
+    c.addChild(nameRow);
+    let nx = 0;
+    const letters: Text[] = [];
+    for (const ch of [...enemy.name]) {
+      const t = new Text({ text: ch, style: { fontFamily: FONT_TITLE, fontSize: 132, fill: COLORS.white, dropShadow: { color: enemy.color, blur: 24, distance: 0, alpha: 1 } }, resolution: TEXT_RES });
+      t.position.set(nx, 0);
+      nx += ch === ' ' ? 44 : t.width + 4;
+      t.alpha = 0;
+      nameRow.addChild(t);
+      letters.push(t);
+    }
+    const title = new Text({ text: enemy.title, style: { fontFamily: FONT_BODY, fontSize: 30, fontWeight: '700', fill: COLORS.dim }, resolution: TEXT_RES });
+    title.position.set(166, 540);
+    title.alpha = 0;
+    c.addChild(title);
+    const bar = new Graphics().rect(0, 0, 620, 4).fill({ color: enemy.color });
+    bar.position.set(160, 528);
+    bar.scale.x = 0;
+    c.addChild(bar);
+    const quote = new Text({ text: line ? `「${line}」` : '', style: { fontFamily: FONT_BODY, fontSize: 30, fontWeight: '700', fill: COLORS.white, wordWrap: true, breakWords: true, wordWrapWidth: 900, lineHeight: 44 }, resolution: TEXT_RES });
+    quote.position.set(160, 640);
+    quote.alpha = 0;
+    c.addChild(quote);
+    const skip = new Text({ text: '클릭하여 건너뛰기', style: { fontFamily: FONT_BODY, fontSize: 18, fill: COLORS.dim }, resolution: TEXT_RES });
+    skip.anchor.set(1, 1);
+    skip.position.set(W - 40, H - 30);
+    c.addChild(skip);
+    this.topLayer.addChild(c);
+    sound.play('bigSummon', { volume: 0.8 });
+
+    await new Promise<void>((resolve) => {
+      const tl = gsap.timeline({ onComplete: resolve });
+      tl.to(streaks, { alpha: 1, duration: 0.5 }, 0)
+        .to(sil, { alpha: 1, duration: 0.9, ease: 'power2.out' }, 0.1)
+        .to(sil.scale, { x: 1, y: 1, duration: 1.4, ease: 'power2.out' }, 0.1)
+        .to(tag, { alpha: 1, duration: 0.3 }, 0.7);
+      letters.forEach((t, i) => {
+        tl.fromTo(t, { alpha: 0, y: -120 }, { alpha: 1, y: 0, duration: 0.28, ease: 'back.out(2.2)' }, 0.85 + i * 0.07);
+      });
+      const afterName = 0.85 + letters.length * 0.07 + 0.2;
+      tl.add(() => {
+        sound.play('hit', { volume: 0.7 });
+        this.shake(10, 0.3);
+      }, afterName)
+        .to(bar.scale, { x: 1, duration: 0.35, ease: 'power3.out' }, afterName)
+        .to(title, { alpha: 1, duration: 0.3 }, afterName + 0.1)
+        .to(quote, { alpha: 1, duration: 0.4 }, afterName + 0.45)
+        .to({}, { duration: line ? 2.2 : 0.8 })
+        .to(c, { alpha: 0, duration: 0.45 });
+      bg.on('pointertap', () => tl.progress(1));
+    });
+    c.destroy({ children: true });
+  }
+
+  /** 보스 페이즈 전환: 글리치 플래시 → 충격파 → 페이즈 배너 */
+  private async presentPhase(title: string): Promise<void> {
+    const enemy = this.battle.enemyDef;
+    sound.play('bigSummon');
+    this.flashScreen(enemy.color, 0.6, 0.6);
+    this.shockwave(ENEMY_LP_TARGET.x + 400, ENEMY_LP_TARGET.y + 200, 1.6);
+    this.shake(18, 0.6);
+    // 글리치 띠
+    const glitch = new Graphics();
+    for (let i = 0; i < 18; i++) glitch.rect(0, Math.random() * H, W, 4 + Math.random() * 30).fill({ color: i % 2 ? enemy.color : 0xffffff, alpha: 0.25 });
+    glitch.blendMode = 'add';
+    this.overlayLayer.addChild(glitch);
+    gsap.to(glitch, { alpha: 0, duration: 0.5, ease: 'steps(5)', onComplete: () => glitch.destroy() });
+    await slowMo(0.35, 300, 300);
+    await this.banner('PHASE 2', title, enemy.color);
+  }
+
+  /** 결정타: 슬로우모션 + 줌 + 섬광 (보스는 더 길고 강하게) */
+  private async finishBlow(winner: Side): Promise<void> {
+    if (settings.animSpeed === 0) return;
+    const boss = this.battle.enemyDef.tier === 'boss';
+    if (winner === 'player') {
+      const target = ENEMY_LP_TARGET;
+      this.shockwave(target.x, target.y, boss ? 2 : 1.3);
+      const ring1 = new Graphics().circle(0, 0, 60).stroke({ width: 6, color: 0xffffff });
+      ring1.position.set(target.x, target.y);
+      ring1.blendMode = 'add';
+      this.fxLayer.addChild(ring1);
+      gsap.to(ring1.scale, { x: 14, y: 14, duration: 1.2, ease: 'power2.out' });
+      gsap.to(ring1, { alpha: 0, duration: 1.2, onComplete: () => ring1.destroy() });
+      const t = new Text({ text: 'FINISH!', style: { fontFamily: FONT_NUM, fontSize: boss ? 150 : 110, fontWeight: '900', fill: COLORS.white, letterSpacing: 12, stroke: { color: 0x02040c, width: 10 }, dropShadow: { color: COLORS.gold, blur: 30, distance: 0, alpha: 1 } }, resolution: TEXT_RES });
+      t.anchor.set(0.5);
+      t.position.set(W / 2, H / 2 - 40);
+      this.overlayLayer.addChild(t);
+      gsap.fromTo(t.scale, { x: 3, y: 3 }, { x: 1, y: 1, duration: 0.35, ease: 'back.out(1.8)' });
+      gsap.to(t, { alpha: 0, duration: 0.4, delay: 1.1, onComplete: () => t.destroy() });
+      // 화면 줌
+      const pivot = { x: target.x + 200, y: target.y + 150 };
+      gsap.to(this.scale, { x: 1.06, y: 1.06, duration: 0.6, ease: 'power2.out', yoyo: true, repeat: 1 });
+      gsap.to(this.position, { x: -pivot.x * 0.06, y: -pivot.y * 0.06, duration: 0.6, ease: 'power2.out', yoyo: true, repeat: 1, onComplete: () => { this.position.set(0, 0); this.scale.set(1); } });
+      this.flashScreen(0xffffff, 0.7, 0.5);
+      await slowMo(0.18, boss ? 1300 : 750, 400);
+    } else {
+      this.flashScreen(COLORS.red, 0.5, 0.8);
+      await slowMo(0.3, 600, 300);
+    }
+  }
+
+  // ───────────────────────── 셰이더 연출 ─────────────────────────
+
+  private shockwaves: ShockwaveFilter[] = [];
+
+  /** 화면 왜곡 충격파: (x, y)는 가상 좌표. strength 1 = 일반 공격 */
+  private shockwave(x: number, y: number, strength = 1): void {
+    if (settings.animSpeed === 0) return;
+    const f = new ShockwaveFilter();
+    const b = this.getBounds();
+    const g = this.toGlobal({ x, y });
+    f.setCenter((g.x - b.x) / b.width, (g.y - b.y) / b.height);
+    f.aspect = b.width / b.height;
+    f.amplitude = 0.035 * strength;
+    this.shockwaves.push(f);
+    this.applyScreenFilters();
+    const o = { t: 0 };
+    gsap.to(o, {
+      t: 1,
+      duration: 0.6,
+      ease: 'power2.out',
+      onUpdate: () => {
+        f.radius = o.t * 0.55 * Math.sqrt(strength);
+        f.amplitude = 0.035 * strength * (1 - o.t);
+      },
+      onComplete: () => {
+        this.shockwaves = this.shockwaves.filter((x) => x !== f);
+        this.applyScreenFilters();
+        f.filter.destroy();
+      },
+    });
+  }
+
+  private crisisOn = false;
+  private crisisLineSaid = false;
+  private crisisGrade: ColorMatrixFilter | null = null;
+
+  /** 기본 BGM: 보스면 보스 테마 */
+  private baseTrack(): 'boss' | 'battle' {
+    return this.battle.enemyDef.tier === 'boss' ? 'boss' : 'battle';
+  }
+
+  /** 위기 모드 (내 LP 1000 이하): BGM 전환 + 화면 톤(채도↓, 붉은 기) */
+  private setCrisis(on: boolean): void {
+    if (on === this.crisisOn) return;
+    this.crisisOn = on;
+    if (!this.crisisGrade) {
+      const cm = new ColorMatrixFilter();
+      cm.saturate(-0.4, false);
+      cm.tint(0xffb0a8, true);
+      cm.alpha = 0;
+      this.crisisGrade = cm;
+      this.bgLayer.filters = [cm];
+      this.matLayer.filters = [cm];
+    }
+    const cm = this.crisisGrade;
+    gsap.to(cm, { alpha: on ? 1 : 0, duration: 1.2 });
+    music.play(on ? 'crisis' : this.baseTrack(), on ? 0.8 : 1.5);
+    if (on && !this.crisisLineSaid) {
+      this.crisisLineSaid = true;
+      const lines = PLAYER_LINES.lowLp;
+      void this.speech('player', lines[Math.floor(Math.random() * lines.length)]);
+      this.toast('위기 모드 — 여기서부터가 진짜 듀얼이다', 'warn');
+    }
+  }
+
+  private applyScreenFilters(): void {
+    const list = this.shockwaves.map((f) => f.filter);
+    this.filters = list.length ? list : [];
+  }
+
+  /** 소환: 마법진 → 빛기둥 → 위에서 아래로 스캔되는 홀로그램. 레벨 7 이상은 암전 + 컷인 */
+  private async presentSummon(card: CardInst, side: Side, zone: number, level: number): Promise<void> {
+    const x = ZX[zone];
+    const y = side === 'player' ? ROW.playerMon : ROW.enemyMon;
+    const big = level >= 7;
+    const col = ATTRIBUTES[card.def.attribute ?? 'light'].color;
+    let dim: Graphics | null = null;
+    if (big) {
+      dim = new Graphics().rect(0, 0, W, H).fill({ color: 0x000000 });
+      dim.alpha = 0;
+      this.previewLayer.addChild(dim);
+      gsap.to(dim, { alpha: 0.72, duration: 0.3 });
+      sound.play('bigSummon');
+      const lines = side === 'player' ? PLAYER_LINES.bigSummon : (ENEMY_LINES[this.battle.enemyDef.id]?.summon ?? ['소환!']);
+      const line = lines[Math.floor(Math.random() * lines.length)];
+      await this.cutIn(card.def.name, `「${line}」`, side === 'player' ? COLORS.gold : COLORS.magenta);
+    } else sound.play('summon');
+
+    // 1) 마법진: 원근감 있게 눕힌 이중 룬 원
+    const circle = new Container();
+    circle.position.set(x, y + 34);
+    circle.scale.set(0.2, 0.08);
+    const outer = new Graphics();
+    outer.circle(0, 0, 118).stroke({ width: 3, color: col, alpha: 0.95 });
+    outer.circle(0, 0, 104).stroke({ width: 1.5, color: col, alpha: 0.6 });
+    for (let i = 0; i < 24; i++) {
+      const a = (i / 24) * Math.PI * 2;
+      const r1 = i % 2 ? 106 : 100;
+      outer.moveTo(Math.cos(a) * r1, Math.sin(a) * r1).lineTo(Math.cos(a) * 116, Math.sin(a) * 116).stroke({ width: 2, color: col, alpha: 0.8 });
+    }
+    const inner = new Container();
+    const innerG = new Graphics();
+    innerG.poly([0, -92, 80, 46, -80, 46]).stroke({ width: 2.5, color: col, alpha: 0.85 });
+    innerG.poly([0, 92, 80, -46, -80, -46]).stroke({ width: 2.5, color: col, alpha: 0.85 });
+    innerG.circle(0, 0, 40).stroke({ width: 2, color: 0xffffff, alpha: 0.7 });
+    inner.addChild(innerG);
+    const glyph = new Text({ text: ATTRIBUTES[card.def.attribute ?? 'light'].glyph, style: { fontFamily: FONT_TITLE, fontSize: 44, fill: 0xffffff }, resolution: TEXT_RES });
+    glyph.anchor.set(0.5);
+    inner.addChild(glyph);
+    circle.addChild(outer, inner);
+    circle.blendMode = 'add';
+    this.fxLayer.addChild(circle);
+    const spin = gsap.to(outer, { rotation: Math.PI * 2, duration: 3, ease: 'none', repeat: -1 });
+    const spin2 = gsap.to(inner, { rotation: -Math.PI * 2, duration: 4, ease: 'none', repeat: -1 });
+    gsap.to(circle.scale, { x: big ? 1.25 : 1, y: big ? 0.5 : 0.4, duration: 0.3, ease: 'back.out(1.6)' });
+    await this.wait(0.22);
+
+    // 2) 빛기둥 (셰이더)
+    const pillar = new Sprite(Texture.WHITE);
+    const ph = big ? 1100 : 760;
+    const pw = big ? 360 : 260;
+    pillar.width = pw;
+    pillar.height = ph;
+    pillar.anchor.set(0.5, 1);
+    pillar.position.set(x, y + 44);
+    const pf = new PillarFilter(col);
+    pf.width = 0.08;
+    pillar.filters = [pf.filter];
+    pillar.blendMode = 'add';
+    this.fxLayer.addChild(pillar);
+    const clock = { t: 0 };
+    const pillarTl = gsap.to(clock, { t: 10, duration: 10, ease: 'none', onUpdate: () => (pf.time = clock.t) });
+    gsap.to(pf, { intensity: big ? 1.25 : 0.95, width: big ? 0.42 : 0.34, duration: 0.18, ease: 'power2.out' });
+    burst(this.fxLayer, x, y + 30, col, big ? 40 : 24, big ? 340 : 240, 6);
+    if (big) this.shockwave(x, y, 1.1);
+    await this.wait(0.16);
+
+    // 3) 홀로그램 스캔: 위에서 아래로 몬스터가 그려진다
+    const v = this.ensureView(card, { x, y }, true);
+    gsap.killTweensOf(v);
+    gsap.killTweensOf(v.scale);
+    v.setMode('field');
+    v.position.set(x, y);
+    v.rotation = 0;
+    v.scale.set(FIELD_SCALE);
+    v.alpha = 1;
+    v.target = { x, y, scale: FIELD_SCALE, rotation: 0, z: 20 };
+    const holo = new HoloScanFilter(col);
+    v.filters = [holo.filter];
+    await new Promise<void>((r) => {
+      gsap.to(holo, {
+        progress: 1,
+        duration: big ? 0.7 : 0.48,
+        ease: 'power1.inOut',
+        onUpdate: () => (holo.time = clock.t),
+        onComplete: r,
+      });
+    });
+    if (!v.destroyed) v.filters = [];
+    holo.filter.destroy();
+    ring(this.fxLayer, x, y, col, 30, 220, 0.5);
+    if (!v.destroyed) gsap.fromTo(v.scale, { x: FIELD_SCALE * 1.08, y: FIELD_SCALE * 1.08 }, { x: FIELD_SCALE, y: FIELD_SCALE, duration: 0.3, ease: 'back.out(2)' });
+    if (big) this.shake(14, 0.5);
+    // 정리
+    gsap.to(pf, { intensity: 0, duration: 0.35, ease: 'power1.in' });
+    gsap.to(circle, {
+      alpha: 0,
+      duration: 0.4,
+      onComplete: () => {
+        spin.kill();
+        spin2.kill();
+        pillarTl.kill();
+        circle.destroy({ children: true });
+        pillar.destroy();
+        pf.filter.destroy();
+      },
+    });
+    if (dim) {
+      const d = dim;
+      gsap.to(d, { alpha: 0, duration: 0.45, onComplete: () => d.destroy() });
+    }
+    await this.wait(big ? 0.4 : 0.22);
+  }
+
+  /** 파괴: 디졸브 셰이더로 데이터 조각이 되어 흩어지고, 카드는 묘지로 날아간다 */
+  private async presentDestroy(v: CardView, side: Side): Promise<void> {
+    sound.play('destroy');
+    v.eventMode = 'none';
+    gsap.killTweensOf(v);
+    gsap.killTweensOf(v.scale);
+    const col = v.def.kind === 'monster' ? ATTRIBUTES[v.def.attribute ?? 'light'].color : v.def.kind === 'spell' ? COLORS.spell : COLORS.trap;
+    const df = new DissolveFilter(col);
+    v.filters = [df.filter];
+    ring(this.fxLayer, v.x, v.y, col, 20, 200, 0.45);
+    burst(this.fxLayer, v.x, v.y, 0xffffff, 12, 180, 4);
+    this.spawnFragments(v, col);
+    this.shake(7, 0.22);
+    const startX = v.x;
+    const startY = v.y;
+    const def = v.def;
+    await new Promise<void>((r) => {
+      gsap.to(df, { progress: 1, duration: 0.65, ease: 'power1.in', onComplete: r });
+      gsap.to(v, { y: v.y - 14, duration: 0.65, ease: 'power1.out' });
+    });
+    v.filters = [];
+    df.filter.destroy();
+    v.destroy({ children: true });
+    // 묘지로 날아가는 카드
+    const ghost = new CardView(-1, def);
+    ghost.setMode('full');
+    ghost.eventMode = 'none';
+    ghost.scale.set(ST_SCALE * 0.6);
+    ghost.alpha = 0;
+    ghost.position.set(startX, startY);
+    this.fxLayer.addChild(ghost);
+    const dest = this.pilePos(side, 'grave');
+    gsap.to(ghost, { alpha: 1, duration: 0.1 });
+    gsap.to(ghost.scale, { x: ST_SCALE, y: ST_SCALE, duration: 0.35, ease: 'power2.out' });
+    gsap.to(ghost, {
+      x: dest.x,
+      y: dest.y,
+      rotation: side === 'player' ? 0.5 : -0.5,
+      duration: 0.38,
+      ease: 'power2.in',
+      onComplete: () => {
+        ghost.destroy({ children: true });
+        this.refreshPiles();
+        ring(this.fxLayer, dest.x, dest.y, col, 10, 70, 0.3, 3);
+      },
+    });
+    await this.wait(0.2);
+  }
+
+  /** 디졸브와 함께 흩어지는 사각형 데이터 조각 */
+  private spawnFragments(v: CardView, col: number): void {
+    const w = CARD_W * v.scale.x;
+    const h = CARD_H * v.scale.y;
+    const n = 34;
+    for (let i = 0; i < n; i++) {
+      const g = new Graphics();
+      const s = 4 + Math.random() * 9;
+      g.rect(-s / 2, -s / 2, s, s).fill({ color: Math.random() < 0.3 ? 0xffffff : col });
+      g.position.set(v.x + (Math.random() - 0.5) * w, v.y + (Math.random() - 0.5) * h);
+      g.blendMode = 'add';
+      this.fxLayer.addChild(g);
+      const ang = -Math.PI / 2 + (Math.random() - 0.5) * 2.2;
+      const dist = 60 + Math.random() * 180;
+      gsap.to(g, {
+        x: g.x + Math.cos(ang) * dist,
+        y: g.y + Math.sin(ang) * dist,
+        rotation: (Math.random() - 0.5) * 6,
+        alpha: 0,
+        duration: 0.6 + Math.random() * 0.5,
+        delay: Math.random() * 0.25,
+        ease: 'power2.out',
+        onComplete: () => g.destroy(),
+      });
     }
   }
 
@@ -1965,13 +2430,16 @@ export class BattleView extends Container {
         .to(av, { x: home.x - dx * 0.06, y: home.y - dy * 0.06, duration: 0.12, ease: 'power2.out' })
         .to(av, { x: hitX, y: hitY, duration: 0.14, ease: 'power4.in' });
     });
-    // 충돌: 히트스톱
+    // 충돌: 히트스톱(0.1초) → 충격파 → 흔들림
     sound.play('hit');
     const impactX = ev.target.kind === 'direct' ? tpos.x : (hitX + tpos.x) / 2;
     const impactY = ev.target.kind === 'direct' ? tpos.y : (hitY + tpos.y) / 2;
+    const heavy = ev.target.kind === 'direct' || ev.atkVal >= 2000;
+    this.flashScreen(0xffffff, 0.35, 0.08);
+    await hitStop(heavy ? 120 : 90);
+    this.shockwave(impactX, impactY, heavy ? 1.2 : 0.85);
     ring(this.fxLayer, impactX, impactY, 0xffffff, 10, 260, 0.45, 10);
     burst(this.fxLayer, impactX, impactY, ev.side === 'player' ? COLORS.cyan : COLORS.magenta, 30, 300, 7);
-    this.flashScreen(0xffffff, 0.18, 0.15);
     this.shake(ev.target.kind === 'direct' ? 16 : 12, 0.35);
     // 전투 수치
     if (ev.target.kind === 'monster') {
@@ -1998,6 +2466,7 @@ export class BattleView extends Container {
     if (this.gameOverShown) return;
     this.gameOverShown = true;
     const win = winner === 'player';
+    music.stop(0.8);
     sound.play(win ? 'victory' : 'defeat');
     const st = this.battle.state;
     const c = new Container();
@@ -2011,26 +2480,116 @@ export class BattleView extends Container {
       resolution: TEXT_RES,
     });
     t.anchor.set(0.5);
-    t.position.set(W / 2, 330);
+    t.position.set(W / 2, win ? 150 : 330);
     const sub = new Text({
       text: win ? `${josa(this.battle.enemyDef.name, '을/를')} 쓰러뜨렸다!` : '듀얼에서 패배했다…',
       style: { fontFamily: FONT_TITLE, fontSize: 44, fill: COLORS.white },
       resolution: TEXT_RES,
     });
     sub.anchor.set(0.5);
-    sub.position.set(W / 2, 450);
+    sub.position.set(W / 2, win ? 250 : 450);
     const info = new Text({
       text: `층 ${st.floor}  ·  ${st.turn}턴  ·  남은 LP ${st.player.lp}`,
       style: { fontFamily: FONT_BODY, fontSize: 24, fill: COLORS.dim },
       resolution: TEXT_RES,
     });
     info.anchor.set(0.5);
-    info.position.set(W / 2, 515);
+    info.position.set(W / 2, win ? 300 : 515);
     c.addChild(t, sub, info);
+    let reveal: (() => Promise<void>) | null = null;
     if (win) {
-      const b1 = new HoloButton(`다음 듀얼 (층 ${st.floor + 1})`, 380, 80, COLORS.gold, () => this.cb.onGameOverAction('next'), 28);
-      b1.position.set(W / 2, 650);
+      let picked: string | undefined;
+      const b1 = new HoloButton(`보상 없이 다음 듀얼 (층 ${st.floor + 1})`, 520, 76, COLORS.gold, () => this.cb.onGameOverAction('next', picked), 26);
+      b1.position.set(W / 2, 970);
+      b1.setEnabled(false);
       c.addChild(b1);
+      const choices = this.cb.rewardChoices();
+      const label = new Text({ text: '보상 — 카드 1장을 골라 덱에 추가한다', style: { fontFamily: FONT_BODY, fontSize: 26, fontWeight: '900', fill: COLORS.gold, letterSpacing: 2 }, resolution: TEXT_RES });
+      label.anchor.set(0.5);
+      label.position.set(W / 2, 372);
+      label.alpha = 0;
+      c.addChild(label);
+      const fx = new Container();
+      const cards: CardView[] = [];
+      choices.forEach((def, i) => {
+        const v = new CardView(1_000_000 + i, def);
+        v.setMode('full');
+        v.setFaceUp(false);
+        v.position.set(W / 2, 640);
+        v.scale.set(0.4);
+        v.alpha = 0;
+        v.eventMode = 'static';
+        v.cursor = 'pointer';
+        v.on('pointerover', () => {
+          if (!v.faceUp) return;
+          v.hovered = true;
+          gsap.to(v.scale, { x: 1.06, y: 1.06, duration: 0.15 });
+          sound.play('hover', { volume: 0.4 });
+        });
+        v.on('pointerout', () => {
+          v.hovered = false;
+          v.setTiltTarget(0, 0);
+          gsap.to(v.scale, { x: 1, y: 1, duration: 0.15 });
+        });
+        v.on('pointertap', (e: FederatedPointerEvent) => {
+          if (e.button !== 0 || !v.faceUp) return;
+          picked = def.id;
+          sound.play('cardPlace');
+          for (const o of cards) {
+            o.setHighlight(o === v ? 'selected' : null);
+            gsap.to(o, { alpha: o === v ? 1 : 0.55, duration: 0.2 });
+          }
+          b1.setText(`「${def.name}」 받고 다음 듀얼`);
+        });
+        cards.push(v);
+        this.rewardViews.push(v);
+        c.addChild(v);
+      });
+      c.addChild(fx);
+      // 한 장씩 뒤집히는 보상 연출 (레어 이상은 빛이 터진다)
+      reveal = async () => {
+        await new Promise<void>((r) => gsap.to(label, { alpha: 1, duration: 0.3, onComplete: r }));
+        cards.forEach((v, i) => {
+          const x = W / 2 + (i - (cards.length - 1) / 2) * 310;
+          gsap.to(v, { alpha: 1, x, duration: 0.4, delay: i * 0.1, ease: 'power3.out' });
+          gsap.to(v.scale, { x: 1, y: 1, duration: 0.4, delay: i * 0.1, ease: 'back.out(1.4)' });
+        });
+        sound.play('draw');
+        await this.wait(0.6);
+        for (const v of cards) {
+          if (v.destroyed) return;
+          const r = v.def.rarity;
+          await new Promise<void>((res) => {
+            gsap
+              .timeline({ onComplete: res })
+              .to(v.scale, { x: 0, duration: 0.12, ease: 'power2.in' })
+              .add(() => v.setFaceUp(true))
+              .to(v.scale, { x: 1, duration: 0.16, ease: 'back.out(2)' });
+          });
+          if (r !== 'common') {
+            const rc = RARITY_COLORS[r] ?? COLORS.gold;
+            const big = r === 'ultra' || r === 'secret';
+            ring(fx, v.x, v.y, rc, 40, big ? 420 : 300, 0.6, big ? 10 : 7);
+            burst(fx, v.x, v.y, rc, big ? 60 : 34, big ? 520 : 360, big ? 9 : 7);
+            burst(fx, v.x, v.y, 0xffffff, 16, 260, 4);
+            const glow = new Graphics().roundRect(-CARD_W / 2 - 16, -CARD_H / 2 - 16, CARD_W + 32, CARD_H + 32, 24).fill({ color: rc });
+            glow.position.set(v.x, v.y);
+            glow.blendMode = 'add';
+            fx.addChildAt(glow, 0);
+            gsap.fromTo(glow, { alpha: 0.9 }, { alpha: 0, duration: 0.7, onComplete: () => glow.destroy() });
+            sound.play(r === 'rare' ? 'spell' : 'bigSummon', { volume: 0.8 });
+            if (big) {
+              this.shake(10, 0.35);
+              await slowMo(0.35, 250, 250);
+            }
+            await this.wait(r === 'rare' ? 0.25 : 0.45);
+          } else {
+            sound.play('cardPlace', { volume: 0.6 });
+            await this.wait(0.22);
+          }
+        }
+        b1.setEnabled(true);
+      };
     } else {
       const b1 = new HoloButton('같은 층 재도전', 340, 80, COLORS.cyan, () => this.cb.onGameOverAction('retry'), 28);
       b1.position.set(W / 2 - 190, 650);
@@ -2042,8 +2601,9 @@ export class BattleView extends Container {
     this.overlayLayer.addChild(c);
     gsap.to(c, { alpha: 1, duration: 0.5 });
     gsap.fromTo(t.scale, { x: 2.2, y: 2.2 }, { x: 1, y: 1, duration: 0.6, ease: 'power4.out' });
-    if (win) for (let i = 0; i < 4; i++) gsap.delayedCall(i * 0.15, () => burst(this.fxLayer, W / 2 + (Math.random() - 0.5) * 600, 330 + (Math.random() - 0.5) * 100, COLORS.gold, 40, 400, 8));
+    if (win) for (let i = 0; i < 4; i++) gsap.delayedCall(i * 0.15, () => burst(this.fxLayer, W / 2 + (Math.random() - 0.5) * 600, 150 + (Math.random() - 0.5) * 100, COLORS.gold, 40, 400, 8));
     await this.wait(0.5);
+    if (reveal) await reveal();
   }
 }
 

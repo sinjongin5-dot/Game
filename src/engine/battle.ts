@@ -114,6 +114,8 @@ export class Battle implements EngineCtx {
   readonly state: BattleState;
   readonly rng: Rng;
   readonly enemyDef: EnemyDef;
+  /** 전투 시작 대사 (보스는 컷씬에서 표시) */
+  introLine: string | null = null;
   readonly queue = new ActionQueue();
   private pending: VisualEvent[] = [];
   private actionsThisTurn = 0;
@@ -133,6 +135,7 @@ export class Battle implements EngineCtx {
       enemyId: this.enemyDef.id,
       intent: null,
       moveHistory: [],
+      enemyPhase: 1,
       chain: [],
       nextChainId: 1,
       resolving: [],
@@ -167,7 +170,11 @@ export class Battle implements EngineCtx {
       if (sf.field) this.state.enemy.field = { card: this.newCard(sf.field, 'enemy'), faceDown: false, setTurn: -1 };
     }
     const intro = ENEMY_LINES[this.enemyDef.id]?.intro;
-    if (intro?.length) this.queue.pushBack({ t: 'speech', side: 'enemy', text: this.rng.pick(intro) });
+    if (intro?.length) {
+      this.introLine = this.rng.pick(intro);
+      // 보스는 등장 컷씬이 이 대사를 직접 보여준다 (중복 방지)
+      if (this.enemyDef.tier !== 'boss') this.queue.pushBack({ t: 'speech', side: 'enemy', text: this.introLine });
+    }
     this.queue.pushBack({ t: 'startTurn', side: 'player' });
   }
 
@@ -666,6 +673,9 @@ export class Battle implements EngineCtx {
       case 'enemyAct':
         this.resolveEnemyAct();
         break;
+      case 'bossPhase':
+        this.resolveBossPhase();
+        break;
       case 'planEnemy': {
         const move = chooseEnemyMove(st, this.enemyDef, this.rng);
         st.intent = move ? buildIntent(move) : { moveId: 'idle', label: '관망', steps: [] };
@@ -890,6 +900,7 @@ export class Battle implements EngineCtx {
         if (a.side === 'enemy' && a.sourceDefId) st.stats.damageByCard[a.sourceDefId] = (st.stats.damageByCard[a.sourceDefId] ?? 0) + (from - d.lp);
         this.log(`${a.side === 'player' ? '플레이어' : '적'} LP ${from} → ${d.lp}`);
         if (this.checkWin()) break;
+        if (a.side === 'enemy') this.checkBossPhase();
         if (!a.isCost) this.front({ t: 'trigger', ev: { e: 'damaged', side: a.side, amount } });
         break;
       }
@@ -1360,6 +1371,38 @@ export class Battle implements EngineCtx {
       d.grave.push(card);
       this.emit({ v: 'move', side: card.owner, uid: card.uid, to: 'grave' });
     }
+  }
+
+  /** 보스 LP가 임계치 이하로 떨어지면 2페이즈 전환을 예약 */
+  private checkBossPhase(): void {
+    const st = this.state;
+    const p2 = this.enemyDef.phase2;
+    if (!p2 || st.enemyPhase >= 2 || st.winner) return;
+    if (st.enemy.lp > st.enemy.maxLp * p2.threshold) return;
+    st.enemyPhase = 2;
+    this.front({ t: 'bossPhase' });
+  }
+
+  private resolveBossPhase(): void {
+    const st = this.state;
+    const p2 = this.enemyDef.phase2;
+    if (!p2 || st.winner) return;
+    st.moveHistory = [];
+    this.log(`보스 페이즈 2: ${p2.title}`);
+    this.emit({ v: 'phase', phase: 2, title: p2.title });
+    const acts: Action[] = [];
+    const line = ENEMY_LINES[this.enemyDef.id]?.phase;
+    if (line?.length) acts.push({ t: 'speech', side: 'enemy', text: this.rng.pick(line) });
+    const taken = new Set<number>();
+    for (const id of p2.onEnter ?? []) {
+      const zone = st.enemy.monsters.findIndex((m, i) => m === null && !taken.has(i));
+      if (zone < 0) break;
+      taken.add(zone);
+      acts.push({ t: 'summon', side: 'enemy', card: this.newCard(getCardDef(id), 'enemy'), zone, tributes: [], special: true, position: 'atk' });
+    }
+    // 내 턴 도중이면 새 AI 기준으로 다음 행동을 다시 예고
+    if (st.active === 'player') acts.push({ t: 'planEnemy' });
+    this.front(...acts);
   }
 
   private checkWin(): boolean {

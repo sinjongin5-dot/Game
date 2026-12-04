@@ -124,15 +124,16 @@ function consecutiveCount(history: string[], id: string): number {
 }
 
 export function chooseEnemyMove(state: BattleState, def: EnemyDef, rng: Rng): EnemyMove | null {
-  const moves = def.ai.moves;
+  const ai = state.enemyPhase >= 2 && def.phase2 ? def.phase2.ai : def.ai;
+  const moves = ai.moves;
   const byId = (id: string) => moves.find((m) => m.id === id);
-  const opening = def.ai.opening ?? [];
+  const opening = ai.opening ?? [];
   const idx = state.moveHistory.length;
   if (idx < opening.length) {
     const m = byId(opening[idx]);
     if (m && moveFeasible(state, m)) return m;
   }
-  if (def.ai.pattern === 'sequence') {
+  if (ai.pattern === 'sequence') {
     const offset = Math.max(0, idx - opening.length);
     for (let i = 0; i < moves.length; i++) {
       const m = moves[(offset + i) % moves.length];

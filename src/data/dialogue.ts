@@ -7,6 +7,8 @@ export interface DialogueSet {
   lowLp: string[];
   defeat: string[];
   victory: string[];
+  /** 보스 페이즈 전환 대사 */
+  phase?: string[];
 }
 
 export const PLAYER_LINES = {
@@ -54,5 +56,6 @@ export const ENEMY_LINES: Record<string, DialogueSet> = {
     lowLp: ['말도 안 돼… 내 군단이, 백지 따위에…!'],
     defeat: ['…좋아, 인정하지. 하지만 위층엔 내 돈으로도 못 사는 놈들이 있다.'],
     victory: ['자본 앞에선 모든 게 평등하게 무력하지.'],
+    phase: ['재미있군. 아버지 몰래 만든 프로토콜을 쓰게 될 줄이야. 기어하트 프로토콜 Ω, 기동!'],
   },
 };

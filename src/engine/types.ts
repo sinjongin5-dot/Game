@@ -362,6 +362,8 @@ export interface BattleState {
   enemyId: string;
   intent: IntentPlan | null;
   moveHistory: string[];
+  /** 보스 페이즈 (1부터). 페이즈 2가 정의된 적만 2로 넘어간다 */
+  enemyPhase: number;
   chain: ChainLink[];
   nextChainId: number;
   resolving: CardInst[];

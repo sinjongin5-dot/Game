@@ -1,10 +1,10 @@
 /** 개발자 디버그 패널 (F1). DOM 오버레이. 모든 조작은 엔진 액션을 통해 실행되어 연출과 동기화된다. */
+import { applyTimeScale } from '../render/fx/timeScale';
 import type { Game } from '../game';
 import { ALL_CARDS } from '../data/cards';
 import { ENEMIES } from '../data/enemies';
 import { generateSeedCode } from '../core/rng';
-import { settings, updateSettings, type AnimSpeed } from '../core/settings';
-import gsap from 'gsap';
+import { settings, settingsEvents, updateSettings, type AnimSpeed } from '../core/settings';
 
 export class DebugPanel {
   private root: HTMLDivElement;
@@ -109,6 +109,11 @@ export class DebugPanel {
     const shake = this.el<HTMLInputElement>('shake');
     shake.checked = settings.screenShake;
     shake.addEventListener('change', () => updateSettings({ screenShake: shake.checked }));
+    // 게임 내 설정 패널에서 바꾼 값도 반영
+    settingsEvents.on('changed', (s) => {
+      speed.value = String(s.animSpeed);
+      shake.checked = s.screenShake;
+    });
     const reveal = this.el<HTMLInputElement>('reveal');
     reveal.addEventListener('change', () => this.game.battleScene?.debugReveal(reveal.checked));
 
@@ -180,6 +185,8 @@ export class DebugPanel {
     }
   }
 
+  private syncedFloor = -1;
+
   private refresh(): void {
     const sc = this.game.battleScene;
     const run = this.game.run;
@@ -194,8 +201,11 @@ export class DebugPanel {
     this.logEl.scrollTop = this.logEl.scrollHeight;
     const seedInput = this.el<HTMLInputElement>('seed');
     if (document.activeElement !== seedInput && !seedInput.value) seedInput.placeholder = run.seed;
-    const fl = this.el<HTMLInputElement>('floor');
-    if (document.activeElement !== fl) fl.value = String(st.floor);
+    // 층이 실제로 바뀌었을 때만 동기화 (입력 중인 값을 주기 갱신이 덮어쓰지 않게)
+    if (this.syncedFloor !== st.floor) {
+      this.syncedFloor = st.floor;
+      this.el<HTMLInputElement>('floor').value = String(st.floor);
+    }
   }
 
   toggle(): void {
@@ -212,6 +222,5 @@ export class DebugPanel {
 }
 
 export function applySpeed(): void {
-  const s = settings.animSpeed;
-  gsap.globalTimeline.timeScale(s === 0 ? 40 : s);
+  applyTimeScale();
 }
