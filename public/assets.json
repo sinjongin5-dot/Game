@@ -1,0 +1,34 @@
+{
+  "version": 1,
+  "_comment": "경로를 넣으면 실제 에셋으로 교체됩니다 (예: \"cards\": { \"ins_ink_drake\": \"art/ink_drake.png\" }). null 이면 절차적 생성.",
+  "cards": {
+    "ins_neon_swordsman": null,
+    "ins_circuit_guard": null,
+    "ins_ink_drake": null,
+    "cmn_abyss_executor": null,
+    "en_gearheart_titan": null
+  },
+  "enemies": {
+    "street_jax": null,
+    "lab_mira": null,
+    "mask_nox": null,
+    "gearheart_leonhart": null
+  },
+  "backgrounds": {
+    "act1": null,
+    "act2": null,
+    "act3": null,
+    "act4": null
+  },
+  "sounds": {
+    "hover": null, "click": null, "draw": null, "cardPlace": null, "summon": null, "bigSummon": null,
+    "attack": null, "hit": null, "destroy": null, "trap": null, "chain": null, "spell": null,
+    "lpTick": null, "lpBig": null, "heal": null, "error": null, "turn": null, "victory": null,
+    "defeat": null, "position": null, "negate": null
+  },
+  "music": {
+    "battle": null,
+    "crisis": null,
+    "boss": null
+  }
+}

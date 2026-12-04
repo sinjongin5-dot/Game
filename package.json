@@ -1,0 +1,30 @@
+{
+  "name": "blank-duel",
+  "private": true,
+  "version": "0.1.0",
+  "description": "백지의 듀얼리스트 — BLANK DUEL",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "preview": "vite preview",
+    "typecheck": "tsc --noEmit",
+    "sim": "tsx scripts/simulate.ts",
+    "test:engine": "tsx scripts/engineSmoke.ts"
+  },
+  "dependencies": {
+    "gsap": "^3.15.1",
+    "howler": "^2.2.4",
+    "pixi.js": "^8.23.0"
+  },
+  "devDependencies": {
+    "@types/howler": "^2.2.13",
+    "@types/node": "^22.10.0",
+    "tsx": "^4.23.15",
+    "typescript": "~5.9.3",
+    "vite": "^7.3.8"
+  },
+  "overrides": {
+    "rollup": "4.69.3"
+  }
+}
