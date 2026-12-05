@@ -25,9 +25,11 @@ import { ATTRIBUTES } from '../data/attributes';
 import { settings } from '../core/settings';
 import { sound } from '../audio/sound';
 import { CARD_H, CARD_W, CardView, frameColor } from './cardView';
-import { COLORS, FONT_BODY, FONT_NUM, FONT_TITLE, H, RARITY_COLORS, TEXT_RES, W } from './theme';
+import { COLORS, FONT_BODY, FONT_NUM, FONT_TITLE, H, TEXT_RES, W } from './theme';
 import { HoloButton, InspectPanel, PileViewer, burst, drawArrow, floatText, holoPanel, numText, ring } from './widgets';
 import type { GameApp } from './app';
+import { RelicIcon, RelicTooltip } from './runWidgets';
+import { getRelic } from '../data/relics';
 
 // ───────────────────────── 레이아웃 상수 ─────────────────────────
 
@@ -56,12 +58,10 @@ export interface BattleViewCallbacks {
   endTurn(): void;
   changePosition(uid: number): void;
   setAttackTarget(uid: number, t: AttackTarget | null): boolean;
-  /** picked: 승리 보상으로 고른 카드 id (건너뛰면 undefined) */
-  onGameOverAction(action: 'next' | 'workshop' | 'retry' | 'newRun', picked?: string): void;
-  /** 승리 보상 후보 카드 3장 */
-  rewardChoices(): CardDef[];
-  /** 승리 전리품 (백지 카드·각인 파편)과 현재 보유량 */
-  loot(): { blanks: number; shards: number; haveBlanks: number; haveShards: number };
+  /** 결과 화면의 버튼: 승리면 전리품 화면, 패배면 런 결과 화면으로 */
+  onGameOverAction(): void;
+  /** 보유 유물 id (전투 중 표시·발동 연출) */
+  relics(): readonly string[];
 }
 
 type Mode =
@@ -142,8 +142,9 @@ export class BattleView extends Container {
   /** 턴 시작 드로우의 첫 장에 슬로우모션 */
   private drawMomentPending = false;
   private settingsPanel = new SettingsPanel();
-  /** 승리 보상 카드 (포일·기울기 애니메이션용) */
-  private rewardViews: CardView[] = [];
+  /** 보유 유물 아이콘 (발동 시 빛난다) */
+  private relicIcons = new Map<string, RelicIcon>();
+  private relicTip = new RelicTooltip();
 
   constructor(gameApp: GameApp, battle: Battle, cb: BattleViewCallbacks) {
     super();
@@ -416,6 +417,18 @@ export class BattleView extends Container {
     this.playerStatusText.position.set(20, 166);
     pp.addChild(this.playerStatusText);
     this.uiLayer.addChild(pp);
+
+    // 유물 줄 (플레이어 패널 위, 패널 폭에 8개씩 — 넘치면 위로 한 줄 더)
+    const perRow = Math.floor((PLAYER_PANEL.w - 30) / 40);
+    this.cb.relics().forEach((id, i) => {
+      const ic = new RelicIcon(getRelic(id), 34);
+      ic.position.set(PLAYER_PANEL.x + 22 + (i % perRow) * 40, PLAYER_PANEL.y - 26 - Math.floor(i / perRow) * 40);
+      ic.on('pointerover', () => this.relicTip.show(ic.def, ic.x + 170, ic.y - 24, false));
+      ic.on('pointerout', () => this.relicTip.hide());
+      this.uiLayer.addChild(ic);
+      this.relicIcons.set(id, ic);
+    });
+    this.overlayLayer.addChild(this.relicTip);
 
     // 에너지 오브
     const eo = new Container();
@@ -1467,7 +1480,6 @@ export class BattleView extends Container {
     this.actBg.update((dt / 60) * fxTimeScale(), (this.pointer.x - W / 2) / (W / 2), (this.pointer.y - H / 2) / (H / 2));
     this.arrowPhase += dt * 0.02;
     for (const v of this.views.values()) v.tick(dt);
-    for (const v of this.rewardViews) if (!v.destroyed) v.tick(dt);
     this.drawArrows();
     if (Math.floor(this.arrowPhase * 30) % 2 === 0) this.drawEnergyOrb();
     if (this.crisisG.visible) {
@@ -1856,6 +1868,17 @@ export class BattleView extends Container {
         this.chainEntries = [];
         this.refreshChain();
         break;
+      case 'relic': {
+        const ic = this.relicIcons.get(ev.id);
+        sound.play('relic', { volume: 0.7 });
+        if (ic) {
+          ic.flash();
+          ring(this.fxLayer, ic.x, ic.y, ic.def.color, 14, 90, 0.4, 4);
+        }
+        this.toast(`유물 「${ev.name}」 발동`, 'good');
+        await this.wait(0.35);
+        break;
+      }
       case 'effect': {
         const p = this.viewPos(ev.uid);
         ring(this.fxLayer, p.x, p.y, COLORS.gold, 20, 120, 0.4, 4);
@@ -2482,146 +2505,35 @@ export class BattleView extends Container {
       resolution: TEXT_RES,
     });
     t.anchor.set(0.5);
-    t.position.set(W / 2, win ? 150 : 330);
+    t.position.set(W / 2, win ? 300 : 330);
     const sub = new Text({
       text: win ? `${josa(this.battle.enemyDef.name, '을/를')} 쓰러뜨렸다!` : '듀얼에서 패배했다…',
       style: { fontFamily: FONT_TITLE, fontSize: 44, fill: COLORS.white },
       resolution: TEXT_RES,
     });
     sub.anchor.set(0.5);
-    sub.position.set(W / 2, win ? 250 : 450);
+    sub.position.set(W / 2, win ? 400 : 450);
     const info = new Text({
       text: `층 ${st.floor}  ·  ${st.turn}턴  ·  남은 LP ${st.player.lp}`,
       style: { fontFamily: FONT_BODY, fontSize: 24, fill: COLORS.dim },
       resolution: TEXT_RES,
     });
     info.anchor.set(0.5);
-    info.position.set(W / 2, win ? 300 : 515);
+    info.position.set(W / 2, win ? 460 : 515);
     c.addChild(t, sub, info);
-    let reveal: (() => Promise<void>) | null = null;
-    if (win) {
-      let picked: string | undefined;
-      const b1 = new HoloButton(`보상 없이 다음 듀얼 (층 ${st.floor + 1})`, 520, 76, COLORS.gold, () => this.cb.onGameOverAction('next', picked), 26);
-      b1.position.set(W / 2 + 280, 970);
-      b1.setEnabled(false);
-      const b2 = new HoloButton('각인소에 들른다', 420, 76, COLORS.cyan, () => this.cb.onGameOverAction('workshop', picked), 26);
-      b2.position.set(W / 2 - 260, 970);
-      b2.setEnabled(false);
-      c.addChild(b1, b2);
-      const loot = this.cb.loot();
-      const parts: string[] = [];
-      if (loot.blanks) parts.push(`백지 카드 +${loot.blanks}`);
-      if (loot.shards) parts.push(`각인 파편 +${loot.shards}`);
-      const lootText = new Text({
-        text: `전리품  ${parts.join('  ·  ') || '없음'}     (보유: 백지 ${loot.haveBlanks + loot.blanks} · 파편 ${loot.haveShards + loot.shards})`,
-        style: { fontFamily: FONT_BODY, fontSize: 22, fontWeight: '700', fill: loot.blanks ? COLORS.cyan : COLORS.white },
-        resolution: TEXT_RES,
-      });
-      lootText.anchor.set(0.5);
-      lootText.position.set(W / 2, 890);
-      c.addChild(lootText);
-      const choices = this.cb.rewardChoices();
-      const label = new Text({ text: '보상 — 카드 1장을 골라 덱에 추가한다', style: { fontFamily: FONT_BODY, fontSize: 26, fontWeight: '900', fill: COLORS.gold, letterSpacing: 2 }, resolution: TEXT_RES });
-      label.anchor.set(0.5);
-      label.position.set(W / 2, 372);
-      label.alpha = 0;
-      c.addChild(label);
-      const fx = new Container();
-      const cards: CardView[] = [];
-      choices.forEach((def, i) => {
-        const v = new CardView(1_000_000 + i, def);
-        v.setMode('full');
-        v.setFaceUp(false);
-        v.position.set(W / 2, 640);
-        v.scale.set(0.4);
-        v.alpha = 0;
-        v.eventMode = 'static';
-        v.cursor = 'pointer';
-        v.on('pointerover', () => {
-          if (!v.faceUp) return;
-          v.hovered = true;
-          gsap.to(v.scale, { x: 1.06, y: 1.06, duration: 0.15 });
-          sound.play('hover', { volume: 0.4 });
-        });
-        v.on('pointerout', () => {
-          v.hovered = false;
-          v.setTiltTarget(0, 0);
-          gsap.to(v.scale, { x: 1, y: 1, duration: 0.15 });
-        });
-        v.on('pointertap', (e: FederatedPointerEvent) => {
-          if (e.button !== 0 || !v.faceUp) return;
-          picked = def.id;
-          sound.play('cardPlace');
-          for (const o of cards) {
-            o.setHighlight(o === v ? 'selected' : null);
-            gsap.to(o, { alpha: o === v ? 1 : 0.55, duration: 0.2 });
-          }
-          b1.setText(`「${def.name}」 받고 다음 듀얼`);
-        });
-        cards.push(v);
-        this.rewardViews.push(v);
-        c.addChild(v);
-      });
-      c.addChild(fx);
-      // 한 장씩 뒤집히는 보상 연출 (레어 이상은 빛이 터진다)
-      reveal = async () => {
-        await new Promise<void>((r) => gsap.to(label, { alpha: 1, duration: 0.3, onComplete: r }));
-        cards.forEach((v, i) => {
-          const x = W / 2 + (i - (cards.length - 1) / 2) * 310;
-          gsap.to(v, { alpha: 1, x, duration: 0.4, delay: i * 0.1, ease: 'power3.out' });
-          gsap.to(v.scale, { x: 1, y: 1, duration: 0.4, delay: i * 0.1, ease: 'back.out(1.4)' });
-        });
-        sound.play('draw');
-        await this.wait(0.6);
-        for (const v of cards) {
-          if (v.destroyed) return;
-          const r = v.def.rarity;
-          await new Promise<void>((res) => {
-            gsap
-              .timeline({ onComplete: res })
-              .to(v.scale, { x: 0, duration: 0.12, ease: 'power2.in' })
-              .add(() => v.setFaceUp(true))
-              .to(v.scale, { x: 1, duration: 0.16, ease: 'back.out(2)' });
-          });
-          if (r !== 'common') {
-            const rc = RARITY_COLORS[r] ?? COLORS.gold;
-            const big = r === 'ultra' || r === 'secret';
-            ring(fx, v.x, v.y, rc, 40, big ? 420 : 300, 0.6, big ? 10 : 7);
-            burst(fx, v.x, v.y, rc, big ? 60 : 34, big ? 520 : 360, big ? 9 : 7);
-            burst(fx, v.x, v.y, 0xffffff, 16, 260, 4);
-            const glow = new Graphics().roundRect(-CARD_W / 2 - 16, -CARD_H / 2 - 16, CARD_W + 32, CARD_H + 32, 24).fill({ color: rc });
-            glow.position.set(v.x, v.y);
-            glow.blendMode = 'add';
-            fx.addChildAt(glow, 0);
-            gsap.fromTo(glow, { alpha: 0.9 }, { alpha: 0, duration: 0.7, onComplete: () => glow.destroy() });
-            sound.play(r === 'rare' ? 'spell' : 'bigSummon', { volume: 0.8 });
-            if (big) {
-              this.shake(10, 0.35);
-              await slowMo(0.35, 250, 250);
-            }
-            await this.wait(r === 'rare' ? 0.25 : 0.45);
-          } else {
-            sound.play('cardPlace', { volume: 0.6 });
-            await this.wait(0.22);
-          }
-        }
-        b1.setEnabled(true);
-        b2.setEnabled(true);
-      };
-    } else {
-      const b1 = new HoloButton('같은 층 재도전', 340, 80, COLORS.cyan, () => this.cb.onGameOverAction('retry'), 28);
-      b1.position.set(W / 2 - 190, 650);
-      const b2 = new HoloButton('새 시드로 시작', 340, 80, COLORS.magenta, () => this.cb.onGameOverAction('newRun'), 28);
-      b2.position.set(W / 2 + 190, 650);
-      c.addChild(b1, b2);
-    }
+    const btn = new HoloButton(win ? '전리품 확인' : '런 결과 보기', 360, 82, win ? COLORS.gold : COLORS.red, () => this.cb.onGameOverAction(), 30);
+    btn.position.set(W / 2, win ? 560 : 680);
+    btn.setEnabled(false);
+    c.addChild(btn);
+    gsap.delayedCall(0.9, () => {
+      if (!btn.destroyed) btn.setEnabled(true);
+    });
     c.alpha = 0;
     this.overlayLayer.addChild(c);
     gsap.to(c, { alpha: 1, duration: 0.5 });
     gsap.fromTo(t.scale, { x: 2.2, y: 2.2 }, { x: 1, y: 1, duration: 0.6, ease: 'power4.out' });
-    if (win) for (let i = 0; i < 4; i++) gsap.delayedCall(i * 0.15, () => burst(this.fxLayer, W / 2 + (Math.random() - 0.5) * 600, 150 + (Math.random() - 0.5) * 100, COLORS.gold, 40, 400, 8));
+    if (win) for (let i = 0; i < 4; i++) gsap.delayedCall(i * 0.15, () => burst(this.fxLayer, W / 2 + (Math.random() - 0.5) * 600, 300 + (Math.random() - 0.5) * 100, COLORS.gold, 40, 400, 8));
     await this.wait(0.5);
-    if (reveal) await reveal();
   }
 }
 

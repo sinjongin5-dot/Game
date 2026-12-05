@@ -20,9 +20,26 @@ import { recipeOf } from '../inscription/registry';
 import { recordInCodex } from '../inscription/codex';
 import { InscriptionScreen, type EditorOptions } from './inscriptionScreen';
 import { CodexScreen } from './codexScreen';
-import type { RunContext } from './battleScene';
 
+/** 기본 비용 (유물로 깎일 수 있다: run/runState.workshopCosts) */
 export const WORKSHOP_COSTS = { new: 1, modify: 2, unbind: 4, fuse: 3 } as const;
+
+export type WorkshopCosts = { new: number; modify: number; unbind: number; fuse: number };
+
+/** 각인소가 다루는 런 자원 (RunState 가 그대로 들어온다) */
+export interface WorkshopRun {
+  deck: string[];
+  blanks: number;
+  shards: number;
+}
+
+export interface WorkshopOptions {
+  costs: WorkshopCosts;
+  leaveLabel: string;
+  /** 자원·덱이 바뀔 때마다 (자동 저장) */
+  onChange: () => void;
+  onLeave: () => void;
+}
 
 type Service = 'new' | 'modify' | 'unbind' | 'fuse';
 
@@ -31,15 +48,15 @@ interface ServiceInfo {
   glyph: string;
   name: string;
   desc: string;
-  cost: string;
+  cost: (c: WorkshopCosts) => string;
   color: number;
 }
 
 const SERVICES: ServiceInfo[] = [
-  { id: 'new', glyph: '新', name: '새 각인', desc: '백지 카드에 모듈을 새겨 새로운 카드를 만들고 덱에 넣는다.', cost: `백지 카드 ${WORKSHOP_COSTS.new}장`, color: COLORS.cyan },
-  { id: 'modify', glyph: '改', name: '개조', desc: '덱의 각인 카드 한 장의 모듈을 바꿔 새긴다. 종류는 바꿀 수 없다.', cost: `각인 파편 ${WORKSHOP_COSTS.modify}`, color: COLORS.gold },
-  { id: 'unbind', glyph: '解', name: '대가 제거', desc: '각인 카드에 붙은 대가 하나를 떼어낸다. 예산은 그대로, 코스트는 다시 계산된다.', cost: `각인 파편 ${WORKSHOP_COSTS.unbind}`, color: COLORS.red },
-  { id: 'fuse', glyph: '融', name: '융합', desc: '각인 카드 두 장을 하나로. 첫 카드의 틀에 두 카드의 효과를 모은다.', cost: `각인 파편 ${WORKSHOP_COSTS.fuse}`, color: COLORS.magenta },
+  { id: 'new', glyph: '新', name: '새 각인', desc: '백지 카드에 모듈을 새겨 새로운 카드를 만들고 덱에 넣는다.', cost: (c) => `백지 카드 ${c.new}장`, color: COLORS.cyan },
+  { id: 'modify', glyph: '改', name: '개조', desc: '덱의 각인 카드 한 장의 모듈을 바꿔 새긴다. 종류는 바꿀 수 없다.', cost: (c) => `각인 파편 ${c.modify}`, color: COLORS.gold },
+  { id: 'unbind', glyph: '解', name: '대가 제거', desc: '각인 카드에 붙은 대가 하나를 떼어낸다. 예산은 그대로, 코스트는 다시 계산된다.', cost: (c) => `각인 파편 ${c.unbind}`, color: COLORS.red },
+  { id: 'fuse', glyph: '融', name: '융합', desc: '각인 카드 두 장을 하나로. 첫 카드의 틀에 두 카드의 효과를 모은다.', cost: (c) => `각인 파편 ${c.fuse}`, color: COLORS.magenta },
 ];
 
 const DECK_SCALE = 0.6;
@@ -71,8 +88,8 @@ export class WorkshopHub extends Container {
 
   constructor(
     private gameApp: GameApp,
-    private run: RunContext,
-    private onLeave: () => void,
+    private run: WorkshopRun,
+    private opts: WorkshopOptions,
   ) {
     super();
     music.play('workshop', 1.5);
@@ -121,7 +138,7 @@ export class WorkshopHub extends Container {
     // 하단 버튼
     const codex = new HoloButton('각인 도감', 260, 68, COLORS.gold, () => this.openCodex(), 24);
     codex.position.set(W - 190, 820);
-    const leave = new HoloButton(`떠나기 → 층 ${this.run.floor + 1}`, 300, 76, COLORS.cyan, () => this.leave(), 26);
+    const leave = new HoloButton(this.opts.leaveLabel, 300, 76, COLORS.cyan, () => this.leave(), 26);
     leave.position.set(W - 210, 960);
     this.main.addChild(codex, leave);
   }
@@ -149,7 +166,7 @@ export class WorkshopHub extends Container {
     name.position.set(w / 2, 152);
     const desc = wrapText(s.desc, w - 50, 16, 0xb8c6ec, 23);
     desc.position.set(25, 200);
-    const cost = new Text({ text: s.cost, style: { fontFamily: FONT_NUM, fontSize: 17, fontWeight: '900', fill: s.color }, resolution: TEXT_RES });
+    const cost = new Text({ text: s.cost(this.opts.costs), style: { fontFamily: FONT_NUM, fontSize: 17, fontWeight: '900', fill: s.color }, resolution: TEXT_RES });
     cost.anchor.set(0.5, 0);
     cost.position.set(w / 2, 266);
     const note = label('', 14, COLORS.red, '700');
@@ -185,20 +202,22 @@ export class WorkshopHub extends Container {
     const insc = this.inscribedIndices();
     switch (s) {
       case 'new':
-        return r.blanks >= WORKSHOP_COSTS.new ? null : '백지 카드가 없다';
+        return r.blanks >= this.opts.costs.new ? null : '백지 카드가 없다';
       case 'modify':
         if (insc.length === 0) return '덱에 각인 카드가 없다';
-        return r.shards >= WORKSHOP_COSTS.modify ? null : '파편이 모자라다';
+        return r.shards >= this.opts.costs.modify ? null : '파편이 모자라다';
       case 'unbind':
         if (!insc.some((i) => (recipeOf(r.deck[i])?.drawbacks.length ?? 0) > 0)) return '대가가 붙은 각인 카드가 없다';
-        return r.shards >= WORKSHOP_COSTS.unbind ? null : '파편이 모자라다';
+        return r.shards >= this.opts.costs.unbind ? null : '파편이 모자라다';
       case 'fuse':
         if (insc.length < 2) return '각인 카드가 2장 필요하다';
-        return r.shards >= WORKSHOP_COSTS.fuse ? null : '파편이 모자라다';
+        return r.shards >= this.opts.costs.fuse ? null : '파편이 모자라다';
     }
   }
 
   private refresh(): void {
+    // 각인·개조·융합·대가 제거 뒤에는 항상 여기를 지난다 → 자동 저장
+    this.opts.onChange();
     this.resText.text = `백지 카드  ×${this.run.blanks}\n각인 파편  ×${this.run.shards}`;
     for (const s of SERVICES) {
       const v = this.serviceViews.get(s.id)!;
@@ -285,10 +304,10 @@ export class WorkshopHub extends Container {
       this.openEditor({
         mode: 'new',
         title: '새 각인',
-        subtitle: `백지 카드 ${WORKSHOP_COSTS.new}장을 쓴다 · 보유 ${this.run.blanks}장`,
+        subtitle: `백지 카드 ${this.opts.costs.new}장을 쓴다 · 보유 ${this.run.blanks}장`,
         confirmLabel: '각인하기',
         onDone: (r) => {
-          this.run.blanks -= WORKSHOP_COSTS.new;
+          this.run.blanks -= this.opts.costs.new;
           const e = recordInCodex(r, 'run');
           this.run.deck.push(e.id);
           this.closeEditor(`「${getCardDef(e.id).name}」을(를) 덱에 넣었다.`);
@@ -315,7 +334,7 @@ export class WorkshopHub extends Container {
         mode: 'modify',
         base,
         title: '개조',
-        subtitle: `각인 파편 ${WORKSHOP_COSTS.modify}를 쓴다 · 보유 ${this.run.shards}`,
+        subtitle: `각인 파편 ${this.opts.costs.modify}를 쓴다 · 보유 ${this.run.shards}`,
         confirmLabel: '개조하기',
         onDone: (r) => {
           const e = recordInCodex(r, 'run');
@@ -323,7 +342,7 @@ export class WorkshopHub extends Container {
             this.closeEditor('달라진 것이 없어 파편을 쓰지 않았다.');
             return;
           }
-          this.run.shards -= WORKSHOP_COSTS.modify;
+          this.run.shards -= this.opts.costs.modify;
           this.run.deck[deckIndex] = e.id;
           this.closeEditor(`「${getCardDef(e.id).name}」(으)로 개조했다.`);
         },
@@ -345,10 +364,10 @@ export class WorkshopHub extends Container {
         mode: 'fusion',
         base: fused,
         title: '융합 각인',
-        subtitle: `「${getCardDef(this.run.deck[first]).name}」 + 「${getCardDef(id).name}」 · 파편 ${WORKSHOP_COSTS.fuse}`,
+        subtitle: `「${getCardDef(this.run.deck[first]).name}」 + 「${getCardDef(id).name}」 · 파편 ${this.opts.costs.fuse}`,
         confirmLabel: '융합하기',
         onDone: (r) => {
-          this.run.shards -= WORKSHOP_COSTS.fuse;
+          this.run.shards -= this.opts.costs.fuse;
           const e = recordInCodex(r, 'fusion');
           // 큰 인덱스부터 지워야 나머지 인덱스가 밀리지 않는다
           for (const i of [first, deckIndex].sort((x, y) => y - x)) this.run.deck.splice(i, 1);
@@ -385,7 +404,7 @@ export class WorkshopHub extends Container {
     });
     this.dialog = new Dialog(
       '떼어낼 대가를 고른다',
-      `「${getCardDef(this.run.deck[deckIndex]).name}」 · 각인 파편 ${WORKSHOP_COSTS.unbind}를 쓴다. 떼어낸 대가는 다시 붙일 수 없다.`,
+      `「${getCardDef(this.run.deck[deckIndex]).name}」 · 각인 파편 ${this.opts.costs.unbind}를 쓴다. 떼어낸 대가는 다시 붙일 수 없다.`,
       [{ label: '그만두기', color: COLORS.magenta, onClick: () => this.closeDialog() }],
       box,
     );
@@ -393,7 +412,7 @@ export class WorkshopHub extends Container {
   }
 
   private applyUnbind(deckIndex: number, after: Recipe, name: string): void {
-    this.run.shards -= WORKSHOP_COSTS.unbind;
+    this.run.shards -= this.opts.costs.unbind;
     const e = recordInCodex(after, 'run');
     this.run.deck[deckIndex] = e.id;
     sound.play('forge', { volume: 0.8 });
@@ -447,7 +466,7 @@ export class WorkshopHub extends Container {
 
   private leave(): void {
     if (this.editor || this.codex || this.dialog) return;
-    this.onLeave();
+    this.opts.onLeave();
   }
 
   override destroy(): void {

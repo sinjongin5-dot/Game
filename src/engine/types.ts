@@ -67,6 +67,7 @@ export type TriggerId =
   | 'onAllyDestroyed' // 다른 아군 몬스터 파괴 시
   | 'onTributed' // 이 몬스터가 제물이 되었을 때
   | 'onDamaged' // 내가 LP 피해를 받았을 때
+  | 'onBattleStart' // [유물] 듀얼 시작 시 (첫 드로우 후)
   | 'onOppAttackDeclare' // [함정] 상대가 공격을 선언했을 때
   | 'onOppSummon' // [함정] 상대가 몬스터를 소환했을 때
   | 'onOppSpell' // [함정] 상대가 마법을 발동했을 때

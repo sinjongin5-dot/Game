@@ -43,9 +43,10 @@ function vgrad(stops: [number, number][]): FillGradient {
 }
 
 export function actForFloor(floor: number): number {
-  if (floor <= 15) return 1;
-  if (floor <= 30) return 2;
-  if (floor <= 45) return 3;
+  // 런의 층 키: 막마다 16칸 (15층 + 보스)
+  if (floor <= 16) return 1;
+  if (floor <= 32) return 2;
+  if (floor <= 48) return 3;
   return 4;
 }
 

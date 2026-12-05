@@ -6,29 +6,20 @@
 import { Battle, type PlayCommand } from '../engine/battle';
 import type { Action } from '../engine/actions';
 import type { AttackTarget, Side } from '../engine/types';
-import { getCardDef } from '../data/cards';
-import { getEnemyDef, scaledEnemyLp } from '../data/enemies';
-import { getCharacter } from '../data/characters';
 import { autoPlaySteps } from '../sim/autoPlayer';
 import { BattleView } from '../render/battleView';
 import type { GameApp } from '../render/app';
 import { sound } from '../audio/sound';
-import { rollCardRewards, rollLoot } from '../data/rewards';
 import { recordDuel } from '../inscription/codex';
+import type { BattlePending, RunState } from '../run/runState';
+import { battleSetupFor } from '../run/runBattle';
 
-export interface RunContext {
-  seed: string;
-  floor: number;
-  characterId: string;
-  deck: string[];
-  enemyId: string;
-  /** 각인 재료: 백지 카드 */
-  blanks: number;
-  /** 개조·융합·대가 제거 비용 */
-  shards: number;
+/** 듀얼 결과: 런 진행에 넘긴다 */
+export interface BattleResult {
+  won: boolean;
+  lpLeft: number;
+  turns: number;
 }
-
-export type GameOverAction = 'next' | 'workshop' | 'retry' | 'newRun';
 
 export class BattleScene {
   readonly battle: Battle;
@@ -38,31 +29,32 @@ export class BattleScene {
   private destroyed = false;
   private autoPlaying = false;
   private duelRecorded = false;
+  private ended = false;
 
   constructor(
     app: GameApp,
-    readonly run: RunContext,
-    private onEnd: (action: GameOverAction, picked?: string) => void,
+    readonly run: RunState,
+    readonly encounter: BattlePending,
+    private onEnd: (result: BattleResult) => void,
   ) {
-    const ch = getCharacter(run.characterId);
-    const enemy = getEnemyDef(run.enemyId);
-    this.battle = new Battle({
-      seed: run.seed,
-      floor: run.floor,
-      enemyId: run.enemyId,
-      enemyLp: scaledEnemyLp(enemy, run.floor),
-      player: { name: ch.name, lp: ch.lp, maxLp: ch.lp, energy: ch.energy, draw: ch.draw, deck: run.deck.map(getCardDef) },
-    });
+    this.battle = new Battle(battleSetupFor(run, encounter));
     this.view = new BattleView(app, this.battle, {
       play: (cmd) => this.play(cmd),
       endTurn: () => this.endTurn(),
       changePosition: (uid) => this.changePosition(uid),
       setAttackTarget: (uid, t) => this.setAttackTarget(uid, t),
-      onGameOverAction: (a, picked) => this.onEnd(a, picked),
-      rewardChoices: () => rollCardRewards(run.seed, run.floor, ch.pool, enemy.tier),
-      loot: () => ({ ...rollLoot(run.seed, run.floor, enemy.tier), haveBlanks: run.blanks, haveShards: run.shards }),
+      onGameOverAction: () => this.finish(),
+      relics: () => run.relics,
     });
     app.world.addChild(this.view);
+  }
+
+  /** 결과 화면의 버튼을 누르면 한 번만 런으로 결과를 넘긴다 */
+  private finish(): void {
+    if (this.ended || !this.battle.isOver()) return;
+    this.ended = true;
+    const st = this.battle.state;
+    this.onEnd({ won: st.winner === 'player', lpLeft: Math.max(0, st.player.lp), turns: st.turn });
   }
 
   /** 보스전은 등장 컷씬을 먼저 재생한 뒤 진행 */

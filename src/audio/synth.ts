@@ -147,6 +147,30 @@ export const SFX_RECIPES: Record<string, () => Float32Array> = {
         lowpass(render(0.6, (t) => noise() * env(t, 0.001, 2, 0.6) * 0.4), 0.2),
       ),
     ),
+  /** 골드: 짧은 동전 두 번 */
+  coin: () =>
+    normalize(
+      mix(
+        render(0.25, (t) => sin(1568, t) * env(t, 0.001, 3, 0.25) * 0.5),
+        render(0.35, (t) => (t > 0.07 ? sin(2093, t) * env(t - 0.07, 0.001, 2.5, 0.28) * 0.5 : 0)),
+      ),
+    ),
+  /** 유물 획득·발동: 반짝이는 상승 아르페지오 */
+  relic: () =>
+    normalize(
+      mix(
+        ...[784, 988, 1175, 1568].map((f, k) => render(1.0, (t) => (t > k * 0.06 ? (sin(f, t) + sin(f * 3, t) * 0.15) * env(t - k * 0.06, 0.002, 1.8, 1.0 - k * 0.06) * 0.3 : 0))),
+      ),
+    ),
+  /** 상자 열기: 둔탁한 걸쇠 + 반짝임 */
+  chest: () =>
+    normalize(
+      mix(
+        render(0.3, (t) => sin(110 - t * 120, t) * env(t, 0.001, 3, 0.3) * 0.8),
+        lowpass(render(0.2, (t) => noise() * env(t, 0.001, 4, 0.2) * 0.6), 0.4),
+        ...[1046, 1318, 1568, 2093].map((f, k) => render(1.2, (t) => (t > 0.15 + k * 0.07 ? sin(f, t) * env(t - 0.15 - k * 0.07, 0.002, 1.5, 1.0) * 0.22 : 0))),
+      ),
+    ),
   negate: () => normalize(mix(render(0.5, (t) => saw(200 - t * 150, t) * env(t, 0.001, 1.5, 0.5) * 0.4), lowpass(render(0.5, (t) => noise() * env(t, 0.001, 2, 0.5)), 0.2))),
 };
 

@@ -26,6 +26,8 @@ export interface EnemyDef {
   name: string;
   title: string;
   tier: 'normal' | 'elite' | 'boss';
+  /** 라이벌 난입 노드 전용 (엘리트 풀에서 제외) */
+  rival?: boolean;
   act: number;
   lp: number;
   attribute: Attribute;
@@ -195,6 +197,30 @@ export const ENEMIES: EnemyDef[] = [
       },
     },
   },
+  {
+    // 라이벌 난입 노드 전용: 같은 기술(각인 카드)을 쓰는 라이벌. 막이 오를수록 LP가 오른다.
+    id: 'rival_sion',
+    name: '시온',
+    title: '백지를 쫓는 또 한 명의 각인사',
+    tier: 'elite',
+    rival: true,
+    act: 1,
+    lp: 3600,
+    attribute: 'wind',
+    color: 0x7dffcf,
+    startField: { sets: ['ins_backflow_barrier'] },
+    ai: {
+      pattern: 'weighted',
+      opening: ['blade', 'snare'],
+      moves: [
+        { id: 'blade', label: '네온 검진', steps: [{ do: 'summon', card: 'ins_neon_swordsman' }, { do: 'summon', card: 'cmn_flame_hound' }], weight: 3, maxRepeat: 1 },
+        { id: 'snare', label: '바늘 함정 전개', steps: [{ do: 'set', card: 'ins_needle_snare' }, { do: 'summon', card: 'ins_glyph_knight' }], weight: 2, maxRepeat: 1, needs: ['freeST'] },
+        { id: 'storm', label: '정전기 폭풍', steps: [{ do: 'spell', card: 'cmn_static_storm' }], weight: 3, maxRepeat: 1, needs: ['playerMonster'] },
+        { id: 'cutter', label: '폭주 절단', steps: [{ do: 'summon', card: 'cmn_rampage_cutter' }], weight: 2, maxRepeat: 2, minTurn: 2 },
+        { id: 'counter', label: '거울 반격 대기', steps: [{ do: 'set', card: 'cmn_mirror_counter' }, { do: 'summon', card: 'ins_circuit_guard', position: 'def' }], weight: 2, maxRepeat: 1, needs: ['freeST'] },
+      ],
+    },
+  },
 ];
 
 const ENEMY_DB = new Map(ENEMIES.map((e) => [e.id, e] as const));
@@ -205,11 +231,19 @@ export function getEnemyDef(id: string): EnemyDef {
   return e;
 }
 
-/** 층에 맞는 조우 선택 (마일스톤 4에서 맵 노드로 대체) */
-export function encounterForFloor(floor: number, pick: <T>(arr: readonly T[]) => T): string {
-  if (floor >= 15) return 'gearheart_leonhart';
-  if (floor % 5 === 0) return 'mask_nox';
-  return pick(ENEMIES.filter((e) => e.tier === 'normal' && e.act === 1).map((e) => e.id));
+export type EncounterKind = 'normal' | 'elite' | 'boss' | 'rival';
+
+/**
+ * 막·종류별 조우 후보. 그 막의 적이 없으면 가장 가까운 이전 막의 적으로 대체한다
+ * (뒤쪽 막 전용 적은 콘텐츠 확장 단계에서 추가된다).
+ */
+export function encounterPool(act: number, kind: EncounterKind): EnemyDef[] {
+  const match = (e: EnemyDef) => (kind === 'rival' ? !!e.rival : !e.rival && e.tier === kind);
+  for (let a = act; a >= 1; a--) {
+    const list = ENEMIES.filter((e) => e.act === a && match(e));
+    if (list.length) return list;
+  }
+  return ENEMIES.filter(match);
 }
 
 /** 층에 따른 적 LP 보정 */

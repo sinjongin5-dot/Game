@@ -17,7 +17,7 @@ function glyphsPlugin(): Plugin {
         const p = join(dir, name);
         if (statSync(p).isDirectory()) walk(p);
         else if (/\.(ts|json)$/.test(name)) {
-          for (const ch of readFileSync(p, 'utf8')) if (/[ᄀ-ᇿ　-〿ㄱ-㆏가-힣「」『』…·—→←⇄★]/u.test(ch)) chars.add(ch);
+          for (const ch of readFileSync(p, 'utf8')) if (/[ᄀ-ᇿ　-〿ㄱ-㆏가-힣一-鿿「」『』…·—→←⇄★♥]/u.test(ch)) chars.add(ch);
         }
       }
     };

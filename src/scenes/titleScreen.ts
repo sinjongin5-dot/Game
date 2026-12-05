@@ -7,6 +7,20 @@ import { HoloButton } from '../render/widgets';
 import { SettingsPanel, gearButton } from '../render/settingsPanel';
 import type { GameApp } from '../render/app';
 import { formatSeed } from '../core/rng';
+import { Dialog, Toaster, label } from '../render/uiKit';
+import { ACT_NAMES } from '../run/map';
+import { loadProfile } from '../run/save';
+
+export interface TitleActions {
+  start: () => void;
+  /** 저장된 런이 있으면 이어하기 */
+  continue: (() => void) | null;
+  continueInfo: { seed: string; act: number; floor: number; lp: number; maxLp: number; gold: number; savedAt: number } | null;
+  workshop: () => void;
+  codex: () => void;
+  /** 타이틀에 띄울 알림 (이어하기 실패 등) */
+  message?: string;
+}
 
 export class TitleScreen extends Container {
   private grid = new Graphics();
@@ -16,7 +30,7 @@ export class TitleScreen extends Container {
   constructor(
     private gameApp: GameApp,
     seed: string,
-    actions: { start: () => void; workshop: () => void; codex: () => void },
+    actions: TitleActions,
   ) {
     super();
     music.play('title', 1.5);
@@ -73,23 +87,62 @@ export class TitleScreen extends Container {
     });
     tag.anchor.set(0.5);
     tag.position.set(W / 2, 540);
-    const btn = new HoloButton('듀얼 시작', 340, 86, COLORS.cyan, actions.start, 34);
-    btn.position.set(W / 2, 680);
+    const buttons: HoloButton[] = [];
+    let dialog: Dialog | null = null;
+    const startNew = () => {
+      if (!actions.continue) return actions.start();
+      if (dialog) return;
+      dialog = new Dialog('새 런 시작', '진행 중인 런이 있다. 새 런을 시작하면 이전 런의 세이브는 사라진다.', [
+        { label: '새로 시작', color: COLORS.magenta, onClick: () => actions.start() },
+        {
+          label: '취소',
+          onClick: () => {
+            dialog?.destroy();
+            dialog = null;
+          },
+        },
+      ]);
+      this.addChild(dialog);
+    };
+    let y = 660;
+    if (actions.continue && actions.continueInfo) {
+      const ci = actions.continueInfo;
+      const cont = new HoloButton('이어하기', 360, 86, COLORS.cyan, actions.continue, 34);
+      cont.position.set(W / 2, y);
+      const info = label(`${ci.act}막 ${ACT_NAMES[ci.act] ?? ''} · ${ci.floor}노드 · LP ${ci.lp}/${ci.maxLp} · ${ci.gold}G · SEED ${ci.seed}`, 17, COLORS.dim, '700');
+      info.anchor.set(0.5);
+      info.position.set(W / 2, y + 60);
+      this.addChild(cont, info);
+      buttons.push(cont);
+      y += 130;
+    }
+    const btn = new HoloButton(actions.continue ? '새 런' : '듀얼 시작', actions.continue ? 300 : 360, actions.continue ? 72 : 86, actions.continue ? COLORS.gold : COLORS.cyan, startNew, actions.continue ? 28 : 34);
+    btn.position.set(W / 2, y);
+    buttons.push(btn);
+    y += actions.continue ? 100 : 110;
     const ws = new HoloButton('각인 공방', 260, 66, COLORS.gold, actions.workshop, 26);
-    ws.position.set(W / 2 - 145, 790);
+    ws.position.set(W / 2 - 145, y);
     const cx = new HoloButton('각인 도감', 260, 66, COLORS.gold, actions.codex, 26);
-    cx.position.set(W / 2 + 145, 790);
+    cx.position.set(W / 2 + 145, y);
     const seedT = new Text({ text: `SEED  ${formatSeed(seed)}   ·   F1: 개발자 패널`, style: { fontFamily: FONT_NUM, fontSize: 16, fill: COLORS.dim, letterSpacing: 3 }, resolution: TEXT_RES });
     seedT.anchor.set(0.5);
     seedT.position.set(W / 2, 1030);
+    const prof = loadProfile();
+    const record = label(prof.runs ? `통산 ${prof.runs}런 · ${prof.wins}승 · 최고 점수 ${prof.bestScore}` : '', 16, COLORS.dim, '700');
+    record.position.set(30, 1018);
     const settingsPanel = new SettingsPanel();
     const gear = gearButton(() => settingsPanel.open());
     gear.position.set(W - 50, 46);
-    this.addChild(title, sub, tag, btn, ws, cx, seedT, gear, settingsPanel);
+    this.addChild(title, sub, tag, btn, ws, cx, seedT, record, gear, settingsPanel);
     gsap.fromTo(title, { alpha: 0, y: 330 }, { alpha: 1, y: 360, duration: 1.2, ease: 'power3.out' });
     gsap.fromTo(sub, { alpha: 0 }, { alpha: 1, duration: 1.2, delay: 0.4 });
-    gsap.fromTo(btn, { alpha: 0 }, { alpha: 1, duration: 0.8, delay: 0.8 });
+    gsap.fromTo(buttons, { alpha: 0 }, { alpha: 1, duration: 0.8, delay: 0.8 });
     gsap.fromTo([ws, cx], { alpha: 0 }, { alpha: 1, duration: 0.8, delay: 1.0 });
+    if (actions.message) {
+      const toaster = new Toaster(600);
+      this.addChild(toaster);
+      toaster.show(actions.message, 'bad', 4);
+    }
     this.tick = (tk) => {
       this.t += tk.deltaTime * 0.01;
       const g = this.grid;

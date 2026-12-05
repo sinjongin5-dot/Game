@@ -68,12 +68,20 @@ export interface PlayerSetup {
   deck: CardDef[];
 }
 
+/** 유물: 전투 중에는 보이지 않는 효과 원천으로 동작한다 (필드 카드와 같은 효과 엔진) */
+export interface RelicSetup {
+  id: string;
+  name: string;
+  blocks: EffectBlock[];
+}
+
 export interface BattleSetup {
   seed: string;
   floor: number;
   enemyId: string;
   enemyLp?: number;
   player: PlayerSetup;
+  relics?: RelicSetup[];
 }
 
 export interface CommandResult {
@@ -121,6 +129,9 @@ export class Battle implements EngineCtx {
   private pending: VisualEvent[] = [];
   private actionsThisTurn = 0;
   private frontBuffer: Action[] | null = null;
+  /** 유물 효과 원천 (어느 존에도 없는 가상 카드) */
+  private relicCards: CardInst[] = [];
+  private relicIds = new Map<number, string>();
 
   constructor(setup: BattleSetup) {
     this.rng = new Rng(`${setup.seed}|battle|${setup.floor}|${setup.enemyId}`);
@@ -177,6 +188,13 @@ export class Battle implements EngineCtx {
       if (this.enemyDef.tier !== 'boss') this.queue.pushBack({ t: 'speech', side: 'enemy', text: this.introLine });
     }
     this.queue.pushBack({ t: 'startTurn', side: 'player' });
+    // 유물: 듀얼 시작 시 효과는 첫 드로우가 끝난 뒤 해결
+    for (const r of setup.relics ?? []) {
+      const card = this.newCard({ id: `relic:${r.id}`, name: r.name, kind: 'spell', cost: 0, rarity: 'common', pool: 'token', effects: r.blocks }, 'player');
+      this.relicCards.push(card);
+      this.relicIds.set(card.uid, r.id);
+    }
+    for (const c of this.relicCards) this.queue.pushBack(...this.effectActionsFor(c, 'player', 'onBattleStart', { e: 'turnStart', side: 'player' }));
   }
 
   // ───────────────────────── EngineCtx ─────────────────────────
@@ -445,10 +463,12 @@ export class Battle implements EngineCtx {
     for (const m of d.monsters) if (m) out.push(m.card);
     for (const s of d.spellTraps) if (s && !s.faceDown) out.push(s.card);
     if (d.field && !d.field.faceDown) out.push(d.field.card);
+    if (side === 'player') out.push(...this.relicCards);
     return out;
   }
 
   private isOnField(uid: number): boolean {
+    if (this.relicIds.has(uid)) return true;
     if (findMonster(this.state, uid)) return true;
     const st = findSpellTrap(this.state, uid);
     return !!st && !st.st.faceDown;
@@ -1265,7 +1285,9 @@ export class Battle implements EngineCtx {
       if (block.conditions?.length) this.emit({ v: 'message', text: `「${ctx.source.def.name}」 조건 불충족`, tone: 'info' });
       return;
     }
-    this.emit({ v: 'effect', side: ctx.side, uid: ctx.sourceUid });
+    const relicId = this.relicIds.get(ctx.sourceUid);
+    if (relicId) this.emit({ v: 'relic', id: relicId, name: ctx.source.def.name });
+    else this.emit({ v: 'effect', side: ctx.side, uid: ctx.sourceUid });
     const repeatable = block.trigger.id === 'onPlay' || block.trigger.id === 'onSummon';
     const reps = repeatable && hasKeyword(ctx.source, 'chain') && (ctx.playedBefore ?? 0) > 0 ? 2 : 1;
     if (reps > 1) this.emit({ v: 'message', text: '연쇄! 효과가 한 번 더 발동한다!', tone: 'good' });

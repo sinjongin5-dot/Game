@@ -12,7 +12,8 @@
     "street_jax": null,
     "lab_mira": null,
     "mask_nox": null,
-    "gearheart_leonhart": null
+    "gearheart_leonhart": null,
+    "rival_sion": null
   },
   "backgrounds": {
     "act1": null,
@@ -25,7 +26,8 @@
     "attack": null, "hit": null, "destroy": null, "trap": null, "chain": null, "spell": null,
     "lpTick": null, "lpBig": null, "heal": null, "error": null, "turn": null, "victory": null,
     "defeat": null, "position": null, "negate": null,
-    "engrave": null, "unengrave": null, "forge": null
+    "engrave": null, "unengrave": null, "forge": null,
+    "coin": null, "relic": null, "chest": null
   },
   "music": {
     "battle": null,

@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "sim": "tsx scripts/simulate.ts",
     "test:engine": "tsx scripts/engineSmoke.ts",
-    "test:inscription": "tsx scripts/inscriptionFuzz.ts"
+    "test:inscription": "tsx scripts/inscriptionFuzz.ts",
+    "test:run": "tsx scripts/runSim.ts"
   },
   "dependencies": {
     "gsap": "^3.15.1",

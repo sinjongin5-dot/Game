@@ -27,6 +27,7 @@ export type VisualEvent =
   | { v: 'chainResolve'; index: number; negated: boolean }
   | { v: 'chainClear' }
   | { v: 'effect'; side: Side; uid: number }
+  | { v: 'relic'; id: string; name: string }
   | { v: 'attackDeclare'; side: Side; attacker: number; target: AttackTarget }
   | { v: 'attackNegated'; attacker: number }
   | {

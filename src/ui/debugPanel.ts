@@ -8,6 +8,8 @@ import { settings, settingsEvents, updateSettings, type AnimSpeed } from '../cor
 import { Rng } from '../core/rng';
 import { randomRecipe } from '../inscription/random';
 import { recordInCodex } from '../inscription/codex';
+import { RELICS } from '../data/relics';
+import { gainRelic, healLp } from '../run/runState';
 
 export class DebugPanel {
   private root: HTMLDivElement;
@@ -35,7 +37,8 @@ export class DebugPanel {
     const monOpts = ALL_CARDS.filter((c) => c.kind === 'monster')
       .map((c) => `<option value="${c.id}">${c.name} Lv${c.level} ${c.atk}/${c.def}</option>`)
       .join('');
-    const enemyOpts = ENEMIES.map((e) => `<option value="${e.id}">[${e.tier}] ${e.name}</option>`).join('');
+    const enemyOpts = ENEMIES.map((e) => `<option value="${e.id}">[${e.rival ? 'rival' : e.tier}] ${e.name}</option>`).join('');
+    const relicOpts = RELICS.map((r) => `<option value="${r.id}">[${r.rarity}] ${r.name}</option>`).join('');
     return `
       <div class="dbg-head">DEV PANEL <span>F1로 닫기</span></div>
       <div class="dbg-status" data-el="status"></div>
@@ -58,11 +61,16 @@ export class DebugPanel {
         <button data-act="setELp">적용</button>
       </section>
       <section class="row">
-        <h4>층 이동 / 적 선택</h4>
-        <label>층 <input data-el="floor" type="number" min="1" max="60" value="1" /></label>
-        <button data-act="gotoFloor">이 층으로 이동</button>
+        <h4>적 선택</h4>
         <select data-el="enemySel">${enemyOpts}</select>
-        <button data-act="fightEnemy">이 적과 듀얼</button>
+        <button data-act="fightEnemy">지금 위치에서 이 적과 듀얼</button>
+      </section>
+      <section class="row">
+        <h4>런 자원</h4>
+        <button data-act="gold">골드 +100</button>
+        <button data-act="heal">LP 완전 회복</button>
+        <select data-el="relicSel">${relicOpts}</select>
+        <button data-act="relic">유물 얻기</button>
       </section>
       <section class="row">
         <h4>시드</h4>
@@ -158,16 +166,20 @@ export class DebugPanel {
       case 'setELp':
         sc?.debugSetLp('enemy', num('eLp'));
         break;
-      case 'gotoFloor': {
-        const f = Math.max(1, Math.floor(num('floor')) || 1);
-        if (!g.run) g.startRun(undefined, 'inscriber', f);
-        else g.startBattle(f);
-        break;
-      }
       case 'fightEnemy': {
         const id = this.el<HTMLSelectElement>('enemySel').value;
+        g.debugFight(id);
+        break;
+      }
+      case 'gold':
+      case 'heal':
+      case 'relic': {
         if (!g.run) g.startRun();
-        g.startBattle(g.run!.floor, id);
+        const run = g.run!;
+        if (act === 'gold') run.gold += 100;
+        else if (act === 'heal') healLp(run, run.maxLp);
+        else gainRelic(run, this.el<HTMLSelectElement>('relicSel').value);
+        g.refreshScreen();
         break;
       }
       case 'seedRun': {
@@ -201,7 +213,7 @@ export class DebugPanel {
         else {
           if (!g.run) g.startRun();
           g.run!.deck.push(e.id);
-          if (g.workshop) g.showWorkshop();
+          g.refreshScreen();
         }
         break;
       }
@@ -210,36 +222,29 @@ export class DebugPanel {
         if (!g.run) g.startRun();
         if (act === 'blanks') g.run!.blanks += 3;
         else g.run!.shards += 10;
-        if (g.workshop) g.showWorkshop();
+        g.refreshScreen();
         break;
       case 'workshop':
-        g.showWorkshop();
+        g.debugWorkshop();
         break;
     }
   }
-
-  private syncedFloor = -1;
 
   private refresh(): void {
     const sc = this.game.battleScene;
     const run = this.game.run;
     if (!sc || !run) {
-      const names = { title: '타이틀', battle: '전투', workshop: '각인소', sandbox: '각인 공방', codex: '각인 도감' };
-      this.statusEl.textContent = `전투 중이 아님 (${names[this.game.sceneName]})${run ? ` · 백지 ${run.blanks} · 파편 ${run.shards} · 덱 ${run.deck.length}` : ''}`;
+      const names: Record<string, string> = { title: '타이틀', map: '지도', battle: '전투', reward: '보상', shop: '카드샵', rest: '휴식처', event: '이벤트', treasure: '보물', workshop: '각인소', result: '런 결과', sandbox: '각인 공방', codex: '각인 도감' };
+      this.statusEl.textContent = `전투 중이 아님 (${names[this.game.sceneName]})${run ? ` · ${run.act}막 · LP ${run.lp}/${run.maxLp} · ${run.gold}G · 백지 ${run.blanks} · 파편 ${run.shards} · 덱 ${run.deck.length}` : ''}`;
       this.logEl.textContent = '';
       return;
     }
     const st = sc.battle.state;
-    this.statusEl.innerHTML = `시드 <b>${run.seed}</b> · 층 <b>${st.floor}</b> · 적 <b>${sc.battle.enemyDef.name}</b><br>턴 ${st.turn} · ${st.active} / ${st.phase} · 큐 ${sc.battle.queue.length} · 체인 ${st.chain.length}<br>LP ${st.player.lp} vs ${st.enemy.lp} · 덱 ${st.player.deck.length} · 묘지 ${st.player.grave.length}`;
+    this.statusEl.innerHTML = `시드 <b>${run.seed}</b> · ${run.act}막 · 층 키 <b>${st.floor}</b> · 적 <b>${sc.battle.enemyDef.name}</b><br>턴 ${st.turn} · ${st.active} / ${st.phase} · 큐 ${sc.battle.queue.length} · 체인 ${st.chain.length}<br>LP ${st.player.lp} vs ${st.enemy.lp} · 덱 ${st.player.deck.length} · 묘지 ${st.player.grave.length}`;
     this.logEl.textContent = st.log.slice(-60).join('\n');
     this.logEl.scrollTop = this.logEl.scrollHeight;
     const seedInput = this.el<HTMLInputElement>('seed');
     if (document.activeElement !== seedInput && !seedInput.value) seedInput.placeholder = run.seed;
-    // 층이 실제로 바뀌었을 때만 동기화 (입력 중인 값을 주기 갱신이 덮어쓰지 않게)
-    if (this.syncedFloor !== st.floor) {
-      this.syncedFloor = st.floor;
-      this.el<HTMLInputElement>('floor').value = String(st.floor);
-    }
   }
 
   toggle(): void {

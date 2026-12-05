@@ -23,6 +23,7 @@ export const TRIGGERS: Record<TriggerId, TriggerInfo> = {
   onAllyDestroyed: { id: 'onAllyDestroyed', text: '다른 아군 몬스터가 파괴될 때', kinds: ['monster', 'spell', 'trap'] },
   onTributed: { id: 'onTributed', text: '제물이 되었을 때', kinds: ['monster'] },
   onDamaged: { id: 'onDamaged', text: '내가 LP 피해를 받았을 때', kinds: ['monster', 'spell', 'trap'] },
+  onBattleStart: { id: 'onBattleStart', text: '듀얼 시작 시', kinds: [] },
   onOppAttackDeclare: { id: 'onOppAttackDeclare', text: '상대가 공격을 선언했을 때', kinds: ['trap'], trapWindow: true },
   onOppSummon: { id: 'onOppSummon', text: '상대가 몬스터를 소환했을 때', kinds: ['trap'], trapWindow: true },
   onOppSpell: { id: 'onOppSpell', text: '상대가 마법을 발동했을 때', kinds: ['trap'], trapWindow: true },
