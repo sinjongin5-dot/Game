@@ -265,12 +265,229 @@ function particles(g: Graphics, rng: Rng, color: number, n = 26): void {
   }
 }
 
+/**
+ * 각인 카드 효과 문양. 효과 모듈의 모티프마다 고유한 도형을 일러스트 위에 겹친다.
+ * strength: 첫 모티프 1, 이후 점점 옅게.
+ */
+function motifOverlay(g: Graphics, motif: string, cx: number, cy: number, color: number, rng: Rng, strength: number): void {
+  const a = (v: number) => Math.min(1, v * strength);
+  switch (motif) {
+    case 'blast': {
+      // 위로 튀는 불꽃 파편
+      for (let i = 0; i < 9; i++) {
+        const ang = -Math.PI / 2 + (rng.next() - 0.5) * 2.2;
+        const d = 34 + rng.next() * 34;
+        const x = cx + Math.cos(ang) * d;
+        const y = cy + Math.sin(ang) * d;
+        const len = 8 + rng.next() * 10;
+        const nx = Math.cos(ang);
+        const ny = Math.sin(ang);
+        g.poly([x - ny * 3, y + nx * 3, x + nx * len, y + ny * len, x + ny * 3, y - nx * 3]).fill({ color: 0xffb060, alpha: a(0.75) });
+        g.poly([x - ny * 1.4, y + nx * 1.4, x + nx * len * 0.7, y + ny * len * 0.7, x + ny * 1.4, y - nx * 1.4]).fill({ color: 0xfff2c0, alpha: a(0.9) });
+      }
+      break;
+    }
+    case 'heal': {
+      // 머리 위 후광 + 십자 광점
+      g.ellipse(cx, cy - 52, 30, 7).stroke({ width: 2.5, color: 0xfff4c8, alpha: a(0.85) });
+      g.ellipse(cx, cy - 52, 30, 7).stroke({ width: 8, color: 0xfff4c8, alpha: a(0.15) });
+      for (let i = 0; i < 5; i++) {
+        const x = 20 + rng.next() * (ART_W - 40);
+        const y = 20 + rng.next() * (ART_H - 40);
+        g.rect(x - 1, y - 5, 2, 10).fill({ color: 0xd8ffe0, alpha: a(0.8) });
+        g.rect(x - 5, y - 1, 10, 2).fill({ color: 0xd8ffe0, alpha: a(0.8) });
+      }
+      break;
+    }
+    case 'knowledge': {
+      // 떠다니는 책장
+      for (let i = 0; i < 4; i++) {
+        const x = 18 + rng.next() * (ART_W - 46);
+        const y = 14 + rng.next() * (ART_H - 46);
+        const rot = (rng.next() - 0.5) * 0.8;
+        const c = Math.cos(rot);
+        const sn = Math.sin(rot);
+        const local: [number, number][] = [[0, 0], [18, 0], [18, 24], [0, 24]];
+        const pts = local.flatMap(([px, py]) => [x + px * c - py * sn, y + px * sn + py * c]);
+        g.poly(pts).fill({ color: 0xf4ecd8, alpha: a(0.22) }).stroke({ width: 1, color: 0xf4ecd8, alpha: a(0.7) });
+        for (let l = 0; l < 4; l++) {
+          const ly = 5 + l * 5;
+          g.moveTo(x + 3 * c - ly * sn, y + 3 * sn + ly * c).lineTo(x + 15 * c - ly * sn, y + 15 * sn + ly * c);
+        }
+        g.stroke({ width: 0.8, color: color, alpha: a(0.7) });
+      }
+      break;
+    }
+    case 'shatter': {
+      // 중심에서 퍼지는 균열
+      for (let i = 0; i < 6; i++) {
+        let ang = (i / 6) * Math.PI * 2 + rng.next() * 0.5;
+        let x = cx;
+        let y = cy;
+        g.moveTo(x, y);
+        for (let k = 0; k < 5; k++) {
+          ang += (rng.next() - 0.5) * 0.7;
+          x += Math.cos(ang) * (10 + rng.next() * 8);
+          y += Math.sin(ang) * (10 + rng.next() * 8);
+          g.lineTo(x, y);
+        }
+      }
+      g.stroke({ width: 1.4, color: 0xffffff, alpha: a(0.7) });
+      break;
+    }
+    case 'power': {
+      // 상승 쉐브론
+      for (let i = 0; i < 3; i++) {
+        const y = cy + 40 - i * 16;
+        g.poly([cx - 70, y + 8, cx - 58, y, cx - 46, y + 8, cx - 46, y + 13, cx - 58, y + 5, cx - 70, y + 13]).fill({ color: 0xffd27a, alpha: a(0.85 - i * 0.2) });
+        g.poly([cx + 46, y + 8, cx + 58, y, cx + 70, y + 8, cx + 70, y + 13, cx + 58, y + 5, cx + 46, y + 13]).fill({ color: 0xffd27a, alpha: a(0.85 - i * 0.2) });
+      }
+      break;
+    }
+    case 'guard': {
+      // 육각 방벽
+      const pts: number[] = [];
+      for (let i = 0; i < 6; i++) {
+        const ang = (i / 6) * Math.PI * 2 + Math.PI / 6;
+        pts.push(cx + Math.cos(ang) * 62, cy + Math.sin(ang) * 62);
+      }
+      g.poly(pts).fill({ color: 0x8fd8ff, alpha: a(0.08) }).stroke({ width: 2, color: 0x9fe0ff, alpha: a(0.8) });
+      for (let i = 0; i < 6; i++) g.moveTo(cx, cy).lineTo(pts[i * 2], pts[i * 2 + 1]);
+      g.stroke({ width: 0.8, color: 0x9fe0ff, alpha: a(0.25) });
+      break;
+    }
+    case 'chain': {
+      // 대각선 사슬
+      for (let i = 0; i < 9; i++) {
+        const x = 8 + i * 24;
+        const y = 12 + i * 15;
+        g.ellipse(x, y, 9, 5).stroke({ width: 2.4, color: 0xc8ccd8, alpha: a(0.8) });
+      }
+      break;
+    }
+    case 'eye': {
+      // 위에서 내려다보는 눈
+      const ey = 26;
+      g.moveTo(cx - 30, ey).quadraticCurveTo(cx, ey - 18, cx + 30, ey).quadraticCurveTo(cx, ey + 18, cx - 30, ey);
+      g.fill({ color: 0x000000, alpha: a(0.5) }).stroke({ width: 1.6, color, alpha: a(0.95) });
+      g.circle(cx, ey, 7).fill({ color, alpha: a(0.9) });
+      g.circle(cx, ey, 3).fill({ color: 0x000000, alpha: a(1) });
+      for (let i = 0; i < 7; i++) {
+        const ang = Math.PI + (i / 6) * Math.PI;
+        g.moveTo(cx + Math.cos(ang) * 36, ey + Math.sin(ang) * 18).lineTo(cx + Math.cos(ang) * 46, ey + Math.sin(ang) * 24);
+      }
+      g.stroke({ width: 1, color, alpha: a(0.6) });
+      break;
+    }
+    case 'void': {
+      // 소용돌이
+      for (let arm = 0; arm < 3; arm++) {
+        const off = (arm / 3) * Math.PI * 2;
+        g.moveTo(cx, cy);
+        for (let t = 0; t <= 1; t += 0.04) {
+          const ang = off + t * Math.PI * 3;
+          g.lineTo(cx + Math.cos(ang) * t * 70, cy + Math.sin(ang) * t * 50);
+        }
+      }
+      g.stroke({ width: 1.6, color: 0xb070ff, alpha: a(0.6) });
+      g.circle(cx, cy, 10).fill({ color: 0x000000, alpha: a(0.7) });
+      break;
+    }
+    case 'clone': {
+      // 어긋난 잔상 테두리
+      for (let i = 1; i <= 2; i++) {
+        g.roundRect(cx - 44 + i * 9, cy - 54 - i * 4, 70, 100, 8).stroke({ width: 1.4, color, alpha: a(0.55 / i) });
+        g.roundRect(cx - 26 - i * 9, cy - 46 + i * 4, 70, 100, 8).stroke({ width: 1.4, color, alpha: a(0.55 / i) });
+      }
+      break;
+    }
+    case 'rise': {
+      // 하늘에서 내리꽂는 빛기둥
+      for (let i = 0; i < 4; i++) {
+        const x = 24 + rng.next() * (ART_W - 48);
+        const w = 4 + rng.next() * 10;
+        g.poly([x - w * 0.3, 0, x + w * 0.3, 0, x + w, ART_H, x - w, ART_H]).fill({ color: 0xfff6d8, alpha: a(0.14) });
+      }
+      break;
+    }
+    case 'drain': {
+      // 떠오르는 핏방울
+      for (let i = 0; i < 7; i++) {
+        const x = 16 + rng.next() * (ART_W - 32);
+        const y = 30 + rng.next() * (ART_H - 40);
+        const r = 2.5 + rng.next() * 3;
+        g.circle(x, y, r).fill({ color: 0xd03040, alpha: a(0.85) });
+        g.poly([x - r * 0.8, y - r * 0.5, x, y - r * 2.6, x + r * 0.8, y - r * 0.5]).fill({ color: 0xd03040, alpha: a(0.85) });
+      }
+      break;
+    }
+    case 'cycle': {
+      // 순환 화살표
+      const R = 66;
+      for (let k = 0; k < 2; k++) {
+        const s0 = k * Math.PI + 0.3;
+        const s1 = s0 + Math.PI - 0.6;
+        g.arc(cx, cy, R, s0, s1).stroke({ width: 2.2, color, alpha: a(0.8) });
+        const hx = cx + Math.cos(s1) * R;
+        const hy = cy + Math.sin(s1) * R;
+        const tx = -Math.sin(s1);
+        const ty = Math.cos(s1);
+        g.poly([hx + tx * 8, hy + ty * 8, hx + Math.cos(s1) * 5, hy + Math.sin(s1) * 5, hx - Math.cos(s1) * 5, hy - Math.sin(s1) * 5]).fill({ color, alpha: a(0.9) });
+      }
+      break;
+    }
+    case 'storm': {
+      // 번개
+      for (let b = 0; b < 2; b++) {
+        let x = 30 + rng.next() * (ART_W - 60);
+        let y = 0;
+        g.moveTo(x, y);
+        while (y < ART_H * 0.75) {
+          x += (rng.next() - 0.5) * 26;
+          y += 10 + rng.next() * 12;
+          g.lineTo(x, y);
+        }
+        g.stroke({ width: 2, color: 0xe8f0ff, alpha: a(0.9) });
+      }
+      break;
+    }
+    default:
+      break;
+  }
+}
+
+/** 대가의 흔적: 붉은 균열 혈관 + 테두리 물듦 */
+function curseVeins(g: Graphics, curse: number, rng: Rng): void {
+  if (curse <= 0) return;
+  const n = 2 + curse * 2;
+  for (let i = 0; i < n; i++) {
+    const fromLeft = rng.chance(0.5);
+    let x = fromLeft ? 0 : ART_W;
+    let y = rng.next() * ART_H;
+    let ang = fromLeft ? 0 : Math.PI;
+    g.moveTo(x, y);
+    const steps = 4 + curse * 2;
+    for (let k = 0; k < steps; k++) {
+      ang += (rng.next() - 0.5) * 1.1;
+      x += Math.cos(ang) * 9;
+      y += Math.sin(ang) * 9;
+      g.lineTo(x, y);
+    }
+  }
+  g.stroke({ width: 1.2, color: 0xff2a3a, alpha: 0.4 + curse * 0.15 });
+  g.rect(0, 0, ART_W, ART_H).stroke({ width: 6 + curse * 4, color: 0x700010, alpha: 0.18 + curse * 0.1 });
+}
+
 /** 카드 일러스트 텍스처 (캐시) */
 export function getCardArt(def: CardDef): Texture {
   const key = def.art ?? def.id;
   const over = overrideTexture('cards', key);
   if (over) return over;
-  const cacheKey = def.inscribed ? `${key}|${JSON.stringify(def.effects)}|${def.attribute}|${def.tribe}` : key;
+  // 각인 카드는 시각 요소만으로 키를 만든다 (편집 중 텍스처가 무한히 늘지 않게)
+  const insc = def.inscription;
+  const cacheKey = def.inscribed
+    ? `insc|${def.kind}|${def.spellType ?? ''}|${def.trapType ?? ''}|${def.attribute ?? ''}|${def.tribe ?? ''}|${insc?.motifs.join(',') ?? ''}|${insc?.curse ?? 0}`
+    : key;
   const hit = cache.get(cacheKey);
   if (hit) return hit;
   if (!renderer) return Texture.WHITE;
@@ -305,6 +522,12 @@ export function getCardArt(def: CardDef): Texture {
     const fg = new Graphics();
     trapMark(fg, cx, cy, 44, pal.glow, rng);
     root.addChild(fg);
+  }
+  if (insc) {
+    const mg = new Graphics();
+    insc.motifs.slice(0, 3).forEach((m, i) => motifOverlay(mg, m, cx, cy, pal.glow, rng, 1 - i * 0.25));
+    curseVeins(mg, insc.curse, rng);
+    root.addChild(mg);
   }
   const pg = new Graphics();
   particles(pg, rng, pal.glow);

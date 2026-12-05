@@ -49,3 +49,15 @@ html, body {
 }
 #debug-panel button:hover { background: #1c3470; }
 #debug-panel pre { background: #02040c; border: 1px solid #1c2752; padding: 6px; height: 220px; overflow-y: auto; font-size: 11px; white-space: pre-wrap; margin: 0; }
+
+/* 게임 화면 위에 겹치는 텍스트 입력 (각인 이름·플레이버, 공유 코드) */
+.dom-field {
+  position: fixed; z-index: 40; margin: 0; padding: 0 0.6em; resize: none; outline: none;
+  background: rgba(4, 8, 24, 0.92); color: #eaf6ff; border: 1.5px solid #2a3a78; border-radius: 4px;
+  font-family: 'Noto Sans KR', sans-serif; user-select: text; caret-color: #3ff0ff;
+  transition: border-color 0.15s, box-shadow 0.15s;
+}
+.dom-field::placeholder { color: #56628c; }
+.dom-field:focus { border-color: #3ff0ff; box-shadow: 0 0 14px rgba(63, 240, 255, 0.35); }
+textarea.dom-field { padding: 0.45em 0.6em; line-height: 1.45; }
+.dom-field[readonly] { color: #ffc94a; }

@@ -37,7 +37,14 @@ export function describeCard(def: CardDef): string[] {
   const kws = def.keywords?.filter((k) => k.id !== 'unplayable') ?? [];
   if (def.keywords?.some((k) => k.id === 'unplayable')) lines.push('사용할 수 없다.');
   if (kws.length) lines.push(kws.map(keywordLabel).join(' · '));
-  for (const b of def.effects) lines.push(blockText(b, def));
+  let prevTrigger: string | null = null;
+  for (const b of def.effects) {
+    // 같은 타이밍이 이어지면 머리말을 반복하지 않는다 (각인 카드의 다중 슬롯)
+    if (!b.text && prevTrigger === b.trigger.id && TRIGGERS[b.trigger.id].text && b.trigger.id !== 'continuous') {
+      lines.push(`이어서, ${blockText({ ...b, trigger: { id: 'onPlay' } }, def)}`);
+    } else lines.push(blockText(b, def));
+    prevTrigger = b.text ? null : b.trigger.id;
+  }
   return lines;
 }
 

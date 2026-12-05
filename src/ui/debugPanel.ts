@@ -5,6 +5,9 @@ import { ALL_CARDS } from '../data/cards';
 import { ENEMIES } from '../data/enemies';
 import { generateSeedCode } from '../core/rng';
 import { settings, settingsEvents, updateSettings, type AnimSpeed } from '../core/settings';
+import { Rng } from '../core/rng';
+import { randomRecipe } from '../inscription/random';
+import { recordInCodex } from '../inscription/codex';
 
 export class DebugPanel {
   private root: HTMLDivElement;
@@ -75,6 +78,14 @@ export class DebugPanel {
         <button data-act="lose">즉시 패배</button>
         <button data-act="auto">이번 턴 자동 플레이</button>
         <label><input type="checkbox" data-el="reveal" /> 적 세트 카드 공개</label>
+      </section>
+      <section class="row">
+        <h4>각인</h4>
+        <button data-act="inscHand">무작위 각인 카드 → 패</button>
+        <button data-act="inscDeck">무작위 각인 카드 → 런 덱</button>
+        <button data-act="blanks">백지 +3</button>
+        <button data-act="shards">파편 +10</button>
+        <button data-act="workshop">각인소 열기</button>
       </section>
       <section class="row">
         <h4>연출</h4>
@@ -182,6 +193,28 @@ export class DebugPanel {
       case 'auto':
         void sc?.autoPlay();
         break;
+      case 'inscHand':
+      case 'inscDeck': {
+        const r = randomRecipe(new Rng(`debug-insc-${Date.now()}-${Math.random()}`));
+        const e = recordInCodex(r, 'workshop');
+        if (act === 'inscHand') sc?.debug({ t: 'debugAddToHand', cardId: e.id });
+        else {
+          if (!g.run) g.startRun();
+          g.run!.deck.push(e.id);
+          if (g.workshop) g.showWorkshop();
+        }
+        break;
+      }
+      case 'blanks':
+      case 'shards':
+        if (!g.run) g.startRun();
+        if (act === 'blanks') g.run!.blanks += 3;
+        else g.run!.shards += 10;
+        if (g.workshop) g.showWorkshop();
+        break;
+      case 'workshop':
+        g.showWorkshop();
+        break;
     }
   }
 
@@ -191,7 +224,8 @@ export class DebugPanel {
     const sc = this.game.battleScene;
     const run = this.game.run;
     if (!sc || !run) {
-      this.statusEl.textContent = '전투 중이 아님 (타이틀)';
+      const names = { title: '타이틀', battle: '전투', workshop: '각인소', sandbox: '각인 공방', codex: '각인 도감' };
+      this.statusEl.textContent = `전투 중이 아님 (${names[this.game.sceneName]})${run ? ` · 백지 ${run.blanks} · 파편 ${run.shards} · 덱 ${run.deck.length}` : ''}`;
       this.logEl.textContent = '';
       return;
     }

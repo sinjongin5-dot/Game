@@ -109,6 +109,7 @@ export function canMonsterAttack(state: BattleState, mon: MonsterState): boolean
   if (mon.position !== 'atk') return false;
   if (mon.hasAttacked) return false;
   if ((mon.statuses.seal ?? 0) > 0) return false;
+  if (hasKeyword(mon.card, 'shackled')) return false;
   const summonedThisTurn = mon.summonedTurn === state.halfTurn;
   if (summonedThisTurn && !hasKeyword(mon.card, 'haste')) return false;
   return true;

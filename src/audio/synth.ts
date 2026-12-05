@@ -127,6 +127,26 @@ export const SFX_RECIPES: Record<string, () => Float32Array> = {
     ),
   defeat: () => normalize(mix(...[392, 349, 311, 262].map((f, k) => render(1.8, (t) => (t > k * 0.25 ? saw(f, t) * env(t - k * 0.25, 0.02, 1.5, 1.8 - k * 0.25) * 0.2 : 0))))),
   position: () => render(0.12, (t) => sin(500 + t * 2000, t) * env(t, 0.005, 2, 0.12) * 0.4),
+  /** 각인: 금속성 차임 + 지글거리는 각인 소리 */
+  engrave: () =>
+    normalize(
+      mix(
+        render(0.7, (t) => (sin(1318, t) * 0.5 + sin(1975, t) * 0.3 + sin(2637, t) * 0.2) * env(t, 0.002, 1.6, 0.7) * 0.45),
+        lowpass(render(0.35, (t) => noise() * env(t, 0.01, 2.5, 0.35) * 0.35), 0.6),
+        render(0.25, (t) => sin(220 - t * 300, t) * env(t, 0.001, 4, 0.25) * 0.5),
+      ),
+    ),
+  /** 모듈 해제: 내려가는 짧은 음 */
+  unengrave: () => render(0.18, (t) => sin(900 - t * 2600, t) * env(t, 0.002, 3, 0.18) * 0.4),
+  /** 각인 완성 의식: 상승 화음 + 저음 충격 */
+  forge: () =>
+    normalize(
+      mix(
+        ...[392, 523, 659, 784, 1046].map((f, k) => render(2.2, (t) => (t > k * 0.09 ? (sin(f, t) + sin(f * 2.01, t) * 0.25) * env(t - k * 0.09, 0.01, 0.9, 2.2 - k * 0.09) * 0.32 : 0))),
+        render(1.0, (t) => sin(55, t) * env(t, 0.002, 1.4, 1.0) * 0.9),
+        lowpass(render(0.6, (t) => noise() * env(t, 0.001, 2, 0.6) * 0.4), 0.2),
+      ),
+    ),
   negate: () => normalize(mix(render(0.5, (t) => saw(200 - t * 150, t) * env(t, 0.001, 1.5, 0.5) * 0.4), lowpass(render(0.5, (t) => noise() * env(t, 0.001, 2, 0.5)), 0.2))),
 };
 

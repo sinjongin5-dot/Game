@@ -22,7 +22,7 @@ export type Tribe =
   | 'elemental'
   | 'construct';
 export type Rarity = 'common' | 'rare' | 'super' | 'ultra' | 'secret';
-export type CardPool = 'inscriber' | 'common' | 'enemy' | 'curse' | 'status' | 'token';
+export type CardPool = 'inscriber' | 'common' | 'enemy' | 'curse' | 'status' | 'token' | 'inscribed';
 
 /** 카드에 붙는 상시 키워드 */
 export type KeywordId =
@@ -38,7 +38,11 @@ export type KeywordId =
   | 'revive' // 부활
   | 'unplayable' // 사용 불가
   | 'ethereal' // 휘발
-  | 'innate'; // 선수
+  | 'innate' // 선수
+  | 'doom' // 자괴 N (각인 대가)
+  | 'unique' // 유일: 듀얼당 1번만 사용 (각인 대가)
+  | 'sticky' // 고착: 패에서 버려지지 않고, 남아 있으면 LP 손실 (각인 대가)
+  | 'shackled'; // 속박: 공격 불가 (각인 대가)
 
 /** 효과로 부여되는 상태 (턴 수 카운트) */
 export type StatusId = 'seal' | 'vulnerable' | 'weak' | 'stealth';
@@ -141,6 +145,7 @@ export type TargetId =
   | 'weakestEnemyMonster'
   | 'strongestAllyMonster'
   | 'weakestAllyMonster'
+  | 'weakestOtherAlly'
   | 'triggerMonster'
   | 'randomEnemySetCard'
   | 'enemySetCards'
@@ -173,7 +178,14 @@ export type EffectId =
   | 'changePosition'
   | 'banish'
   | 'mill'
-  | 'drawPenalty';
+  | 'drawPenalty'
+  | 'drain'
+  | 'recover'
+  | 'cleanse'
+  | 'energyNext'
+  | 'drawNext'
+  | 'discardRandom'
+  | 'banishGrave';
 
 export interface EffectSpec {
   id: EffectId;
@@ -217,8 +229,10 @@ export interface CardDef {
   flavor?: string;
   /** 에셋 매니페스트 키 (없으면 id) */
   art?: string;
-  /** 각인 카드 여부 (마일스톤 3) */
+  /** 각인 카드 여부 */
   inscribed?: boolean;
+  /** 각인 카드 일러스트 입력: 효과 문양, 대가 수, 새겨진 모듈 문자 */
+  inscription?: { motifs: string[]; curse: number; glyphs: string[] };
 }
 
 // ───────────────────────────── 런타임 상태 ─────────────────────────────
@@ -253,12 +267,16 @@ export interface MonsterState {
   reviveUsed: boolean;
   /** 연쇄 판정: 소환 전에 이번 턴 사용한 카드 수 */
   summonPlayedBefore: number;
+  /** 필드에서 맞이한 주인의 턴 종료 횟수 (자괴 판정) */
+  age: number;
 }
 
 export interface SpellTrapState {
   card: CardInst;
   faceDown: boolean;
   setTurn: number;
+  /** 앞면으로 필드에 있는 동안 맞이한 주인의 턴 종료 횟수 (자괴 판정) */
+  age?: number;
 }
 
 export interface DuelistState {
@@ -278,7 +296,10 @@ export interface DuelistState {
   field: SpellTrapState | null;
   statuses: Partial<Record<StatusId, number>>;
   cardsPlayedThisTurn: number;
+  /** 다음 턴 드로우 감소량 (음수면 추가 드로우) */
   drawPenalty: number;
+  /** 다음 턴 에너지 보정 (양수 보너스 / 음수 페널티) */
+  energyNext: number;
 }
 
 export interface GameEventBase {

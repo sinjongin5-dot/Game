@@ -20,6 +20,10 @@ export const KEYWORDS: Record<KeywordId, GlossaryEntry> = {
   unplayable: { name: '사용 불가', desc: '이 카드는 사용할 수 없다.' },
   ethereal: { name: '휘발', desc: '턴 종료 시 패에 남아 있으면 제외된다.' },
   innate: { name: '선수', desc: '듀얼 시작 시 반드시 첫 패에 들어온다.' },
+  doom: { name: '자괴', desc: '필드에 나온 뒤 내 턴이 수치만큼 끝나면 스스로 파괴된다.' },
+  unique: { name: '유일', desc: '같은 이름의 카드는 듀얼당 1번만 사용할 수 있다.' },
+  sticky: { name: '고착', desc: '패에서 버려지지 않는다. 턴 종료 시 패에 남아 있으면 LP 200을 잃는다.' },
+  shackled: { name: '속박', desc: '이 몬스터는 공격할 수 없다.' },
 };
 
 export const STATUSES: Record<StatusId, GlossaryEntry> = {

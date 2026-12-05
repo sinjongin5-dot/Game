@@ -219,6 +219,55 @@ export const EFFECTS: Record<EffectId, EffectInfo> = {
     text: (s) => `내 덱 위에서 ${valueText(s.value, 1)}장을 묘지로 보낸다`,
     apply: (eng, ctx, s) => eng.front({ t: 'mill', side: ctx.side, n: V(eng, ctx, s, 1) }),
   },
+  drain: {
+    id: 'drain',
+    defaultTarget: { id: 'opp' },
+    text: (s) => `상대에게 ${valueText(s.value)} 피해를 주고, 그만큼 LP 회복`,
+    apply: (eng, ctx, s) => {
+      const amount = V(eng, ctx, s);
+      if (amount <= 0) return;
+      eng.front(
+        { t: 'damageLp', side: ctx.side === 'player' ? 'enemy' : 'player', amount, sourceUid: ctx.sourceUid, sourceDefId: ctx.source.def.id },
+        { t: 'healLp', side: ctx.side, amount },
+      );
+    },
+  },
+  recover: {
+    id: 'recover',
+    text: (s) => `내 묘지에서 가장 최근에 놓인 몬스터 카드 ${s.count ?? 1}장을 패에 넣는다`,
+    apply: (eng, ctx, s) => eng.front({ t: 'recover', side: ctx.side, count: s.count ?? 1 }),
+  },
+  cleanse: {
+    id: 'cleanse',
+    text: () => '내 몬스터와 나에게 걸린 봉인·취약·약화를 모두 해제',
+    apply: (eng, ctx) => eng.front({ t: 'cleanse', side: ctx.side }),
+  },
+  energyNext: {
+    id: 'energyNext',
+    text: (s) => {
+      const v = valueText(s.value, 1);
+      return v.startsWith('-') ? `다음 내 턴 에너지 ${v}` : `다음 내 턴 에너지 +${v}`;
+    },
+    apply: (eng, ctx, s) => {
+      const n = typeof s.value === 'number' ? s.value : V(eng, ctx, s, 1);
+      if (n !== 0) eng.front({ t: 'energyNext', side: ctx.side, n });
+    },
+  },
+  drawNext: {
+    id: 'drawNext',
+    text: (s) => `다음 내 턴 드로우 +${valueText(s.value, 1)}`,
+    apply: (eng, ctx, s) => eng.front({ t: 'drawPenalty', side: ctx.side, n: -V(eng, ctx, s, 1) }),
+  },
+  discardRandom: {
+    id: 'discardRandom',
+    text: (s) => `내 패에서 무작위로 ${valueText(s.value, 1)}장을 버린다`,
+    apply: (eng, ctx, s) => eng.front({ t: 'discardRandom', side: ctx.side, n: V(eng, ctx, s, 1) }),
+  },
+  banishGrave: {
+    id: 'banishGrave',
+    text: (s) => `내 묘지에서 가장 오래된 카드 ${valueText(s.value, 1)}장을 제외`,
+    apply: (eng, ctx, s) => eng.front({ t: 'banishGrave', side: ctx.side, n: V(eng, ctx, s, 1) }),
+  },
   drawPenalty: {
     id: 'drawPenalty',
     defaultTarget: { id: 'me' },

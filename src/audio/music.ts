@@ -2,14 +2,14 @@
  * 배경음악. 매니페스트(assets.json의 music)에 파일이 있으면 그 파일을 반복 재생하고,
  * 없으면 Web Audio로 실시간 합성하는 스텝 시퀀서로 연주한다.
  *
- * 트랙: title(타이틀) / battle(일반 전투) / crisis(위기 모드) / boss(보스 전투)
+ * 트랙: title(타이틀) / battle(일반 전투) / crisis(위기 모드) / boss(보스 전투) / workshop(각인 공방)
  * 전환은 항상 크로스페이드. 브라우저 정책상 첫 사용자 입력 이후에 시작된다(사운드 매니저가 unlock 호출).
  */
 import { Howl } from 'howler';
 import { getManifest } from '../core/assets';
 import { settings, settingsEvents } from '../core/settings';
 
-export type TrackId = 'title' | 'battle' | 'crisis' | 'boss';
+export type TrackId = 'title' | 'battle' | 'crisis' | 'boss' | 'workshop';
 
 interface Chord {
   root: number; // MIDI
@@ -39,6 +39,24 @@ interface TrackDef {
 const m = (root: number, minor = true): Chord => ({ root, minor });
 
 const TRACKS: Record<TrackId, TrackDef> = {
+  workshop: {
+    bpm: 70,
+    prog: [m(50), m(46, false), m(53, false), m(52), m(50), m(55), m(46, false), m(49, false)],
+    kick: 'x...............',
+    snare: '................',
+    hat: '........o.......',
+    bass: 'x.......5.......',
+    bassWave: 'sine',
+    bassCut: 380,
+    arp: '0...2...1...3.2.',
+    arpOct: 24,
+    arpWave: 'sine',
+    arpLevel: 0.09,
+    padLevel: 0.09,
+    lead: [7, null, null, 5, null, null, 3, null, 2, null, null, null, 0, null, null, null],
+    leadLevel: 0.05,
+    level: 0.8,
+  },
   title: {
     bpm: 88,
     prog: [m(57), m(53, false), m(48, false), m(55, false)],

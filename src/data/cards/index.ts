@@ -18,6 +18,16 @@ export function getCardDef(id: string): CardDef {
   return d;
 }
 
+/**
+ * 런타임 카드 등록 (각인 카드). 기본 카드 id는 덮어쓸 수 없다.
+ * ALL_CARDS(보상 풀)에는 들어가지 않는다.
+ */
+export function registerCardDef(def: CardDef): void {
+  const prev = DB.get(def.id);
+  if (prev && !prev.inscribed) throw new Error(`기본 카드 id는 덮어쓸 수 없습니다: ${def.id}`);
+  DB.set(def.id, def);
+}
+
 export function hasCardDef(id: string): boolean {
   return DB.has(id);
 }

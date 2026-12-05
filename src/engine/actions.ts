@@ -72,6 +72,11 @@ export type Action =
   | { t: 'summonToken'; side: Side; cardId: string; count: number }
   | { t: 'revive'; side: Side; count: number }
   | { t: 'drawPenalty'; side: Side; n: number }
+  | { t: 'energyNext'; side: Side; n: number }
+  | { t: 'recover'; side: Side; count: number }
+  | { t: 'cleanse'; side: Side }
+  | { t: 'discardRandom'; side: Side; n: number }
+  | { t: 'banishGrave'; side: Side; n: number }
   | { t: 'checkDeaths' }
   | { t: 'message'; text: string; tone: 'info' | 'warn' | 'good' | 'bad' }
   | { t: 'speech'; side: Side; text: string }

@@ -16,7 +16,7 @@ export class TitleScreen extends Container {
   constructor(
     private gameApp: GameApp,
     seed: string,
-    onStart: () => void,
+    actions: { start: () => void; workshop: () => void; codex: () => void },
   ) {
     super();
     music.play('title', 1.5);
@@ -73,18 +73,23 @@ export class TitleScreen extends Container {
     });
     tag.anchor.set(0.5);
     tag.position.set(W / 2, 540);
-    const btn = new HoloButton('듀얼 시작', 340, 86, COLORS.cyan, onStart, 34);
-    btn.position.set(W / 2, 700);
+    const btn = new HoloButton('듀얼 시작', 340, 86, COLORS.cyan, actions.start, 34);
+    btn.position.set(W / 2, 680);
+    const ws = new HoloButton('각인 공방', 260, 66, COLORS.gold, actions.workshop, 26);
+    ws.position.set(W / 2 - 145, 790);
+    const cx = new HoloButton('각인 도감', 260, 66, COLORS.gold, actions.codex, 26);
+    cx.position.set(W / 2 + 145, 790);
     const seedT = new Text({ text: `SEED  ${formatSeed(seed)}   ·   F1: 개발자 패널`, style: { fontFamily: FONT_NUM, fontSize: 16, fill: COLORS.dim, letterSpacing: 3 }, resolution: TEXT_RES });
     seedT.anchor.set(0.5);
     seedT.position.set(W / 2, 1030);
     const settingsPanel = new SettingsPanel();
     const gear = gearButton(() => settingsPanel.open());
     gear.position.set(W - 50, 46);
-    this.addChild(title, sub, tag, btn, seedT, gear, settingsPanel);
+    this.addChild(title, sub, tag, btn, ws, cx, seedT, gear, settingsPanel);
     gsap.fromTo(title, { alpha: 0, y: 330 }, { alpha: 1, y: 360, duration: 1.2, ease: 'power3.out' });
     gsap.fromTo(sub, { alpha: 0 }, { alpha: 1, duration: 1.2, delay: 0.4 });
     gsap.fromTo(btn, { alpha: 0 }, { alpha: 1, duration: 0.8, delay: 0.8 });
+    gsap.fromTo([ws, cx], { alpha: 0 }, { alpha: 1, duration: 0.8, delay: 1.0 });
     this.tick = (tk) => {
       this.t += tk.deltaTime * 0.01;
       const g = this.grid;

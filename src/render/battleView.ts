@@ -57,9 +57,11 @@ export interface BattleViewCallbacks {
   changePosition(uid: number): void;
   setAttackTarget(uid: number, t: AttackTarget | null): boolean;
   /** picked: 승리 보상으로 고른 카드 id (건너뛰면 undefined) */
-  onGameOverAction(action: 'next' | 'retry' | 'newRun', picked?: string): void;
+  onGameOverAction(action: 'next' | 'workshop' | 'retry' | 'newRun', picked?: string): void;
   /** 승리 보상 후보 카드 3장 */
   rewardChoices(): CardDef[];
+  /** 승리 전리품 (백지 카드·각인 파편)과 현재 보유량 */
+  loot(): { blanks: number; shards: number; haveBlanks: number; haveShards: number };
 }
 
 type Mode =
@@ -2500,9 +2502,24 @@ export class BattleView extends Container {
     if (win) {
       let picked: string | undefined;
       const b1 = new HoloButton(`보상 없이 다음 듀얼 (층 ${st.floor + 1})`, 520, 76, COLORS.gold, () => this.cb.onGameOverAction('next', picked), 26);
-      b1.position.set(W / 2, 970);
+      b1.position.set(W / 2 + 280, 970);
       b1.setEnabled(false);
-      c.addChild(b1);
+      const b2 = new HoloButton('각인소에 들른다', 420, 76, COLORS.cyan, () => this.cb.onGameOverAction('workshop', picked), 26);
+      b2.position.set(W / 2 - 260, 970);
+      b2.setEnabled(false);
+      c.addChild(b1, b2);
+      const loot = this.cb.loot();
+      const parts: string[] = [];
+      if (loot.blanks) parts.push(`백지 카드 +${loot.blanks}`);
+      if (loot.shards) parts.push(`각인 파편 +${loot.shards}`);
+      const lootText = new Text({
+        text: `전리품  ${parts.join('  ·  ') || '없음'}     (보유: 백지 ${loot.haveBlanks + loot.blanks} · 파편 ${loot.haveShards + loot.shards})`,
+        style: { fontFamily: FONT_BODY, fontSize: 22, fontWeight: '700', fill: loot.blanks ? COLORS.cyan : COLORS.white },
+        resolution: TEXT_RES,
+      });
+      lootText.anchor.set(0.5);
+      lootText.position.set(W / 2, 890);
+      c.addChild(lootText);
       const choices = this.cb.rewardChoices();
       const label = new Text({ text: '보상 — 카드 1장을 골라 덱에 추가한다', style: { fontFamily: FONT_BODY, fontSize: 26, fontWeight: '900', fill: COLORS.gold, letterSpacing: 2 }, resolution: TEXT_RES });
       label.anchor.set(0.5);
@@ -2589,6 +2606,7 @@ export class BattleView extends Container {
           }
         }
         b1.setEnabled(true);
+        b2.setEnabled(true);
       };
     } else {
       const b1 = new HoloButton('같은 층 재도전', 340, 80, COLORS.cyan, () => this.cb.onGameOverAction('retry'), 28);

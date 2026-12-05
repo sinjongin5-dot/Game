@@ -23,6 +23,7 @@ import type {
   GameEvent,
   MonsterState,
   Side,
+  StatusId,
   TargetRef,
   TriggerId,
 } from './types';
@@ -269,6 +270,7 @@ export class Battle implements EngineCtx {
       statuses: {},
       cardsPlayedThisTurn: 0,
       drawPenalty: 0,
+      energyNext: 0,
     };
   }
 
@@ -289,6 +291,7 @@ export class Battle implements EngineCtx {
       targetLocked: false,
       reviveUsed: false,
       summonPlayedBefore: 0,
+      age: 0,
     };
   }
 
@@ -308,6 +311,7 @@ export class Battle implements EngineCtx {
     if (!card) return fail('패에 없는 카드입니다.');
     const def = card.def;
     if (hasKeyword(card, 'unplayable')) return fail('사용할 수 없는 카드입니다.');
+    if (hasKeyword(card, 'unique') && this.state.usage[`U|${def.id}`]) return fail('「유일」 카드는 듀얼당 1번만 사용할 수 있습니다.');
     if (p.energy < def.cost) return fail('에너지가 부족합니다.');
     if (def.kind === 'monster') {
       const need = tributesRequired(def.level);
@@ -324,8 +328,8 @@ export class Battle implements EngineCtx {
       return { ok: true, tributes: 0, choice: null };
     }
     if (def.spellType === 'continuous' && freeSTZone(p) < 0) return fail('마법·함정 존이 가득 찼습니다.');
-    const block = def.effects.find((b) => b.trigger.id === 'onPlay');
-    const choice = block ? choiceForEffects(block.effects) : null;
+    // 여러 효과 슬롯(각인 카드)도 대상 선택은 하나: 발동 블록 전체에서 찾는다
+    const choice = choiceForEffects(def.effects.filter((b) => b.trigger.id === 'onPlay').flatMap((b) => b.effects));
     if (choice) {
       const anyValid = this.allChoiceRefs().some((r) => isChoiceValid(this.state, 'player', choice, r));
       if (!anyValid) return fail('선택할 수 있는 대상이 없습니다.');
@@ -368,6 +372,7 @@ export class Battle implements EngineCtx {
     p.hand = p.hand.filter((c) => c.uid !== card.uid);
     const playedBefore = p.cardsPlayedThisTurn;
     p.cardsPlayedThisTurn++;
+    if (hasKeyword(card, 'unique')) this.state.usage[`U|${def.id}`] = 1;
     this.state.stats.playsByCard[def.id] = (this.state.stats.playsByCard[def.id] ?? 0) + 1;
     this.log(`플레이어: 「${def.name}」 사용`);
     const actions: Action[] = [];
@@ -569,7 +574,8 @@ export class Battle implements EngineCtx {
         }
         if (a.side === 'player') {
           st.phase = 'main';
-          d.energy = d.energyPerTurn;
+          d.energy = Math.max(0, d.energyPerTurn + d.energyNext);
+          d.energyNext = 0;
           this.emit({ v: 'energy', side: 'player', value: d.energy });
           const n = Math.max(0, d.drawPerTurn - d.drawPenalty);
           d.drawPenalty = 0;
@@ -609,6 +615,10 @@ export class Battle implements EngineCtx {
             if (hasKeyword(c, 'ethereal')) {
               d.banished.push(c);
               this.emit({ v: 'move', side: 'player', uid: c.uid, to: 'banished' });
+            } else if (hasKeyword(c, 'sticky')) {
+              keep.push(c);
+              this.front({ t: 'damageLp', side: 'player', amount: 200, isCost: true });
+              this.emit({ v: 'message', text: `「${c.def.name}」 고착 — LP 200 손실`, tone: 'bad' });
             } else if (hasKeyword(c, 'retain')) keep.push(c);
             else {
               d.grave.push(c);
@@ -628,6 +638,24 @@ export class Battle implements EngineCtx {
               m.tempDef = 0;
               this.emit({ v: 'stat', uid: m.card.uid, atkDelta: da, defDelta: dd });
             }
+          }
+        }
+        // 필드 수명 (자괴)
+        for (const m of monstersOf(st, a.side)) {
+          m.age++;
+          const doom = keywordValue(m.card, 'doom');
+          if (doom > 0 && m.age >= doom) {
+            this.emit({ v: 'message', text: `「${m.card.def.name}」 자괴!`, tone: 'bad' });
+            this.front({ t: 'destroy', uid: m.card.uid, byBattle: false }, { t: 'checkDeaths' });
+          }
+        }
+        for (const sz of [...d.spellTraps, d.field]) {
+          if (!sz || sz.faceDown) continue;
+          sz.age = (sz.age ?? 0) + 1;
+          const doom = keywordValue(sz.card, 'doom');
+          if (doom > 0 && sz.age >= doom) {
+            this.emit({ v: 'message', text: `「${sz.card.def.name}」 자괴!`, tone: 'bad' });
+            this.front({ t: 'destroySet', uid: sz.card.uid });
           }
         }
         // 상태 감소 (주인의 턴 종료 시)
@@ -842,7 +870,14 @@ export class Battle implements EngineCtx {
         const block = link.blockIndex >= 0 ? link.card.def.effects[link.blockIndex] : null;
         const finish: Action = { t: 'finishLink', side: link.side, uid: link.card.uid, kind: link.kind, negated: link.negated, chainId: link.chainId };
         if (!link.negated && block) {
-          this.front({ t: 'resolveEffect', block, ctx: link.ctx, blockKey: `${link.card.uid}:${link.blockIndex}` }, finish);
+          // 같은 발동 타이밍의 효과 블록은 모두 이 링크에서 순서대로 해결된다 (각인 카드의 다중 슬롯)
+          const acts: Action[] = [];
+          link.card.def.effects.forEach((b, i) => {
+            if (i === link.blockIndex || (i > link.blockIndex && b.trigger.id === block.trigger.id)) {
+              acts.push({ t: 'resolveEffect', block: b, ctx: link.ctx, blockKey: `${link.card.uid}:${i}` });
+            }
+          });
+          this.front(...acts, finish);
         } else {
           this.front(finish);
         }
@@ -1036,6 +1071,71 @@ export class Battle implements EngineCtx {
         }
         if (acts.length === 0) this.emit({ v: 'message', text: '묘지에 되살릴 몬스터가 없다.', tone: 'warn' });
         this.front(...acts);
+        break;
+      }
+      case 'energyNext':
+        duelist(st, a.side).energyNext += a.n;
+        this.emit({ v: 'message', text: `다음 턴 에너지 ${a.n > 0 ? '+' : ''}${a.n}`, tone: a.n > 0 ? 'good' : 'bad' });
+        break;
+      case 'recover': {
+        const d = duelist(st, a.side);
+        for (let i = 0; i < a.count; i++) {
+          let idx = -1;
+          for (let k = d.grave.length - 1; k >= 0; k--) {
+            if (d.grave[k].def.kind === 'monster') {
+              idx = k;
+              break;
+            }
+          }
+          if (idx < 0 || d.hand.length >= HAND_LIMIT) break;
+          const [c] = d.grave.splice(idx, 1);
+          d.hand.push(c);
+          this.emit({ v: 'move', side: a.side, uid: c.uid, to: 'hand' });
+          this.log(`「${c.def.name}」 묘지에서 회수`);
+        }
+        break;
+      }
+      case 'cleanse': {
+        const bad: StatusId[] = ['seal', 'vulnerable', 'weak'];
+        const d = duelist(st, a.side);
+        for (const m of monstersOf(st, a.side)) {
+          for (const k of bad) {
+            if (m.statuses[k]) {
+              delete m.statuses[k];
+              this.emit({ v: 'status', target: { kind: 'monster', uid: m.card.uid }, status: k, value: 0 });
+            }
+          }
+        }
+        for (const k of bad) {
+          if (d.statuses[k]) {
+            delete d.statuses[k];
+            this.emit({ v: 'status', target: { kind: 'duelist', side: a.side }, status: k, value: 0 });
+          }
+        }
+        this.emit({ v: 'message', text: '정화!', tone: 'good' });
+        break;
+      }
+      case 'discardRandom': {
+        const d = duelist(st, a.side);
+        const uids: number[] = [];
+        for (let i = 0; i < a.n; i++) {
+          const pool = d.hand.filter((c) => !hasKeyword(c, 'sticky'));
+          if (pool.length === 0) break;
+          const c = this.rng.pick(pool);
+          d.hand.splice(d.hand.indexOf(c), 1);
+          d.grave.push(c);
+          uids.push(c.uid);
+        }
+        if (uids.length) this.emit({ v: 'discard', side: a.side, uids });
+        break;
+      }
+      case 'banishGrave': {
+        const d = duelist(st, a.side);
+        for (let i = 0; i < a.n && d.grave.length > 0; i++) {
+          const c = d.grave.shift()!;
+          d.banished.push(c);
+          this.emit({ v: 'move', side: a.side, uid: c.uid, to: 'banished' });
+        }
         break;
       }
       case 'drawPenalty':

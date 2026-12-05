@@ -207,6 +207,55 @@ export class DissolveFilter {
   }
 }
 
+// ───────────────────────── 각인 (문양 새김) ─────────────────────────
+
+const ENGRAVE_FRAG = `
+uniform float uProgress;
+uniform vec3 uColor;
+uniform float uTime;
+uniform float uSeed;
+
+void main() {
+  vec2 uv = localUv();
+  vec4 c = texture(uTexture, vTextureCoord);
+  // 중심에서 바깥으로, 잉크가 번지듯 불규칙하게 타 들어가며 새겨진다
+  float r = length(uv - 0.5) * 1.35;
+  float n = fbm(uv * 6.0 + uSeed) * 0.4 + r * 0.6;
+  float p = uProgress * 1.35;
+  if (n > p) {
+    float a = c.a * 0.07;
+    finalColor = vec4(uColor * a, a);
+    return;
+  }
+  float edge = 1.0 - smoothstep(0.0, 0.14, p - n);
+  float pulse = 0.82 + 0.18 * sin(uTime * 3.0 + uv.y * 9.0 + uSeed);
+  vec3 rgb = c.rgb * pulse + uColor * edge * 2.4 * c.a + vec3(1.0) * edge * edge * 0.8 * c.a;
+  finalColor = vec4(rgb, c.a);
+}
+`;
+
+/** 각인 문양이 빛나며 타 들어가는 셰이더. progress 0 → 1 로 새겨진다. */
+export class EngraveFilter {
+  readonly filter: Filter;
+  constructor(color: number) {
+    this.filter = makeFilter('engrave', ENGRAVE_FRAG, {
+      uProgress: { value: 0, type: 'f32' },
+      uColor: { value: hexToVec3(color), type: 'vec3<f32>' },
+      uTime: { value: 0, type: 'f32' },
+      uSeed: { value: Math.random() * 40, type: 'f32' },
+    });
+  }
+  get progress(): number {
+    return uni(this.filter).uProgress as number;
+  }
+  set progress(v: number) {
+    uni(this.filter).uProgress = v;
+  }
+  set time(v: number) {
+    uni(this.filter).uTime = v;
+  }
+}
+
 // ───────────────────────── 홀로그램 스캔 ─────────────────────────
 
 const HOLOSCAN_FRAG = `

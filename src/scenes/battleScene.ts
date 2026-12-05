@@ -13,7 +13,8 @@ import { autoPlaySteps } from '../sim/autoPlayer';
 import { BattleView } from '../render/battleView';
 import type { GameApp } from '../render/app';
 import { sound } from '../audio/sound';
-import { rollCardRewards } from '../data/rewards';
+import { rollCardRewards, rollLoot } from '../data/rewards';
+import { recordDuel } from '../inscription/codex';
 
 export interface RunContext {
   seed: string;
@@ -21,7 +22,13 @@ export interface RunContext {
   characterId: string;
   deck: string[];
   enemyId: string;
+  /** 각인 재료: 백지 카드 */
+  blanks: number;
+  /** 개조·융합·대가 제거 비용 */
+  shards: number;
 }
+
+export type GameOverAction = 'next' | 'workshop' | 'retry' | 'newRun';
 
 export class BattleScene {
   readonly battle: Battle;
@@ -30,11 +37,12 @@ export class BattleScene {
   private pendingDrain = false;
   private destroyed = false;
   private autoPlaying = false;
+  private duelRecorded = false;
 
   constructor(
     app: GameApp,
     readonly run: RunContext,
-    private onEnd: (action: 'next' | 'retry' | 'newRun', picked?: string) => void,
+    private onEnd: (action: GameOverAction, picked?: string) => void,
   ) {
     const ch = getCharacter(run.characterId);
     const enemy = getEnemyDef(run.enemyId);
@@ -52,6 +60,7 @@ export class BattleScene {
       setAttackTarget: (uid, t) => this.setAttackTarget(uid, t),
       onGameOverAction: (a, picked) => this.onEnd(a, picked),
       rewardChoices: () => rollCardRewards(run.seed, run.floor, ch.pool, enemy.tier),
+      loot: () => ({ ...rollLoot(run.seed, run.floor, enemy.tier), haveBlanks: run.blanks, haveShards: run.shards }),
     });
     app.world.addChild(this.view);
   }
@@ -84,6 +93,7 @@ export class BattleScene {
           if (events.length) await this.view.present(events);
         }
       } while (this.pendingDrain && !this.destroyed);
+      this.recordDuelOnce();
     } catch (e) {
       console.error('[BattleScene] drain 오류', e);
       this.view.toast('내부 오류가 발생했습니다. 콘솔을 확인하세요.', 'bad');
@@ -94,6 +104,13 @@ export class BattleScene {
         this.view.reconcile(true);
       }
     }
+  }
+
+  /** 듀얼이 끝나면 덱의 각인 카드 통계를 도감에 남긴다 (한 번만) */
+  private recordDuelOnce(): void {
+    if (this.duelRecorded || !this.battle.isOver()) return;
+    this.duelRecorded = true;
+    recordDuel(this.run.deck, this.battle.state.stats.playsByCard, this.battle.state.winner === 'player');
   }
 
   private play(cmd: PlayCommand): boolean {

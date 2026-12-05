@@ -30,3 +30,16 @@ export function rollCardRewards(seed: string, floor: number, characterPool: Card
   }
   return out;
 }
+
+/** 듀얼 승리 전리품: 백지 카드(각인 재료)와 각인 파편(개조·융합·대가 제거 비용) */
+export interface Loot {
+  blanks: number;
+  shards: number;
+}
+
+export function rollLoot(seed: string, floor: number, tier: 'normal' | 'elite' | 'boss'): Loot {
+  const rng = new Rng(`${seed}|loot|${floor}`);
+  if (tier === 'boss') return { blanks: 1, shards: 3 };
+  if (tier === 'elite') return { blanks: 1, shards: 2 };
+  return { blanks: rng.chance(0.3) ? 1 : 0, shards: 1 };
+}

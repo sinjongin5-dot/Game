@@ -24,11 +24,13 @@
     "hover": null, "click": null, "draw": null, "cardPlace": null, "summon": null, "bigSummon": null,
     "attack": null, "hit": null, "destroy": null, "trap": null, "chain": null, "spell": null,
     "lpTick": null, "lpBig": null, "heal": null, "error": null, "turn": null, "victory": null,
-    "defeat": null, "position": null, "negate": null
+    "defeat": null, "position": null, "negate": null,
+    "engrave": null, "unengrave": null, "forge": null
   },
   "music": {
     "battle": null,
     "crisis": null,
-    "boss": null
+    "boss": null,
+    "workshop": null
   }
 }

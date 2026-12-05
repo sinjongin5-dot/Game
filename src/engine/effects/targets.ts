@@ -215,6 +215,14 @@ export const TARGETS: Record<TargetId, TargetInfo> = {
       return m ? [mref(m)] : [];
     },
   },
+  weakestOtherAlly: {
+    id: 'weakestOtherAlly',
+    text: (s) => `이 카드 외의 ATK가 가장 낮은 내 ${filterText(s.filter)}몬스터`,
+    resolve: (st, c, s) => {
+      const m = weakest(st, pool(st, c, 'ally', s, false).filter((x) => x.card.uid !== c.sourceUid));
+      return m ? [mref(m)] : [];
+    },
+  },
   triggerMonster: {
     id: 'triggerMonster',
     text: () => '그 몬스터',
